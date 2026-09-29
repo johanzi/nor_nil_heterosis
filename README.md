@@ -1,17 +1,17 @@
 Maize nucleolus organizer region is involved in heterosis
 ================
 Johan Zicola
-2026-09-24 13:52:55
+2026-09-29 10:34:46
 
 - [Description](#description)
 - [Scripts](#scripts)
   - [Convert a text list to a R
     vector](#convert-a-text-list-to-a-r-vector)
+  - [R libraries and functions](#r-libraries-and-functions)
 - [](#section)
 - [B73 and Mo17 NOR
   characterization](#b73-and-mo17-nor-characterization)
 - [](#section-1)
-  - [R libaries](#r-libaries)
   - [rDNA subunits annotation](#rdna-subunits-annotation)
   - [B73 NAM5](#b73-nam5)
     - [NOR coordinates](#nor-coordinates)
@@ -38,7 +38,6 @@ Johan Zicola
 - [Phenotypic analysis growth
   chamber](#phenotypic-analysis-growth-chamber)
 - [](#section-3)
-  - [R libraries](#r-libraries)
   - [Summary 13 DAS](#summary-13-das)
     - [By experiment](#by-experiment)
     - [Comparison heterozygous and homozygous NORs -
@@ -55,7 +54,6 @@ Johan Zicola
     - [2022](#2022)
     - [2024](#2024)
     - [2025](#2025)
-  - [R libraries](#r-libraries-1)
   - [Data](#data)
   - [Plant height at flowering](#plant-height-at-flowering)
     - [Summary by genotype](#summary-by-genotype)
@@ -88,7 +86,6 @@ Johan Zicola
 - [RNA-seq analysis](#rna-seq-analysis)
 - [](#section-5)
   - [Data](#data-1)
-  - [R libraries](#r-libraries-2)
   - [Ressources](#ressources)
     - [Genes co-regulated genes with rRNAs (Li et al.,
       2018)](#genes-co-regulated-genes-with-rrnas-li-et-al-2018)
@@ -106,6 +103,8 @@ Johan Zicola
       information](#map-reads-including-exon-and-splicing-site-information)
     - [Keep only reads mapping to chromosomes
       1-10](#keep-only-reads-mapping-to-chromosomes-1-10)
+    - [Map introgression](#map-introgression)
+    - [Genes in introgression](#genes-in-introgression)
   - [Allele-specific expression A/T
     25S](#allele-specific-expression-at-25s)
     - [Data trimming](#data-trimming)
@@ -120,6 +119,8 @@ Johan Zicola
     - [Mapping rate](#mapping-rate)
     - [Import read count in R](#import-read-count-in-r)
     - [PCA gene expression](#pca-gene-expression)
+    - [PCA gene expression without introgressed
+      genes](#pca-gene-expression-without-introgressed-genes)
     - [Expression genes RegionA](#expression-genes-regiona)
     - [Expression NOR genes](#expression-nor-genes)
     - [Expression NOR genes outside of
@@ -252,14 +253,19 @@ Johan Zicola
     - [Installation](#installation)
     - [Generate degradome density
       files](#generate-degradome-density-files)
+    - [Check miR168 degradome profile](#check-mir168-degradome-profile)
+    - [miRNA analysis](#mirna-analysis-1)
     - [Understand p-value calculation](#understand-p-value-calculation)
-  - [HPC implementation](#hpc-implementation)
   - [Cleaveland run on RISC-loaded
     rRFs](#cleaveland-run-on-risc-loaded-rrfs)
     - [RISC-loaded rRFs mapping cDNA with max 2
       mismatches](#risc-loaded-rrfs-mapping-cdna-with-max-2-mismatches)
-  - [Parallel run HPC](#parallel-run-hpc)
     - [Parallel GSTAr runs](#parallel-gstar-runs)
+    - [Merge GSTAr output](#merge-gstar-output)
+    - [Cleaveland run](#cleaveland-run)
+    - [Import in R](#import-in-r)
+    - [Overlap](#overlap-1)
+    - [GO analysis](#go-analysis-3)
 - [Author](#author)
 - [License](#license)
 
@@ -319,26 +325,105 @@ c("Zm00001eb262530","Zm00001eb262540","Zm00001eb262550","Zm00001eb262560","Zm000
 
 The output can be copy-pasted in R to easily create a large R vector.
 
-1.  
-
-# 
-
-# B73 and Mo17 NOR characterization
-
-# 
-
-## R libaries
+## R libraries and functions
 
 ``` r
 # Plotting packages
 library(tidyverse)
 library(ggpubr)
+library(gghighlight)
+library(VennDiagram)
+library(grid)
+
+# Statistics for agronomy (https://cran.r-project.org/web/packages/agricolae/agricolae.pdf)
+library(agricolae)
+library(multcomp)
+library(multcompView)
+library(emmeans)
+
+# Plot variable correlation
+library(corrplot)
+
+# linear mixed-effects model 
+library(lme4)
+library(remedy)
+library(styler)
+
+# Plot variable correlation
+library(corrplot)
+
+# RNA-seq
+library(DESeq2)
+library(Biostrings)
+library(viridis)
+library(tximport)
+library(EnhancedVolcano)
+library(ComplexHeatmap)
+library(SuperExactTest)
 
 # Source function for GO analysis (download repo https://github.com/johanzi/GOMAP_maize_B73_NAM5)
 source("P:/git_repositories/GOMAP_maize_B73_NAM5/go_functions.R", chdir = T)
 
+# Format cleaveland output into a neat R dataframe
+format_cleaveland_output <- function(path_to_file){
+  
+  if(!file.exists(path_to_file)){
+      stop("Input file does not exists")
+  }
+  
+  # Get significant hits
+  df_cleaveland_raw <- read.delim(path_to_file, 
+                                header=TRUE, skip = 8)
 
-# Function to generate GO enrichment plots
+  # Retrieve query sRNAs and target region from column "Sequence"
+  df_cleaveland <- df_cleaveland_raw %>% 
+    separate(Sequence, c("target_seq", "query_seq"),sep = "&", remove=F)
+  
+  # Change Us to Ts
+  df_cleaveland$target_seq <- gsub("U", "T", df_cleaveland$target_seq)
+  df_cleaveland$query_seq <- gsub("U", "T", df_cleaveland$query_seq)
+  
+  # Remove hyphens from sequences (prevent querying afterwards)
+  df_cleaveland$target_seq <- gsub("-", "", df_cleaveland$target_seq)
+  df_cleaveland$query_seq <- gsub("-", "", df_cleaveland$query_seq)
+  
+  # Get unique geneID
+  df_cleaveland <- df_cleaveland %>% 
+    separate(Transcript, c("geneID", "Tnum"),sep = "_", remove = F)
+  
+  return(df_cleaveland)
+}
+
+
+fasta_to_df <- function(path){
+  fasta = readLines(path)
+  ids = grepl(">", fasta)
+  f = data.frame(
+    id = sub(">", "", fasta[ids]),
+    sequence = tapply(fasta[!ids], cumsum(ids)[!ids], function(x) {
+      paste(x, collapse = "")
+    }))
+  return(f)
+}
+
+make_fasta <-  function(vector_sequence, path_output, sequence_names){
+  if(is.vector(vector_sequence)){
+    len_seq <- length(vector_sequence)
+    Xfasta <- character(len_seq * 2)
+    if(missing(sequence_names)){
+      Xfasta[c(TRUE, FALSE)] <- paste0(">seq", 1:len_seq)
+    } else {
+      Xfasta[c(TRUE, FALSE)] <- sequence_names
+    }
+    Xfasta[c(FALSE, TRUE)] <- as.character(vector_sequence)
+    writeLines(Xfasta, path_output)
+  } 
+  else {
+      stop("Argument is not a vector")
+    }
+}
+
+
 perform_GO <- function(list_genes){
 
   list_ego_results <- ego_analysis(list_genes)
@@ -394,7 +479,7 @@ perform_GO <- function(list_genes){
     scale_size_area(max_size = 10) +
     scale_color_viridis()
 
-    p4 <- df_ego_analysis_significant %>% arrange(qvalue) %>% 
+  p4 <- df_ego_analysis_significant %>% arrange(qvalue) %>% 
     head(10) %>% 
     mutate(Description = fct_reorder(Description, FoldEnrich)) %>%
     ggplot(aes(x=FoldEnrich, y=Description, color=-log10(qvalue))) +
@@ -410,8 +495,55 @@ perform_GO <- function(list_genes){
     scale_color_viridis()
   
   return(list(p1,p2,p3,p4))
+  
+}
+
+
+plot_gene <- function(geneID) {
+  
+  data <- plotCounts(dds,
+    gene = geneID, intgroup = "genotype",
+    main = geneID, return = TRUE
+  )
+
+  data$genotype <- factor(data$genotype, 
+                          levels = c("B73", "Mo17", "b015", "b131", 
+                                     "b172", "m047", "B73xMo17", 
+                                     "B73xb015", "b131xB73", "B73xb172", 
+                                     "b172xB73", "m047xMo17"), ordered = T)
+  p <- data %>%
+    ggplot(aes(x = genotype, y = count)) +
+    geom_boxplot(fill = "white", outlier.colour = NA) +
+    geom_point(size = 2) +
+    theme_bw() +
+    ggtitle(geneID) +
+    theme(plot.title = element_text(hjust = 0.5)) +
+    ylab("Normalized read count") +
+    xlab("Genotype") +
+    theme(axis.text.x = element_text(angle = 90, hjust = 1))
+  
+  return(p)
+  
+}
+
+reorder_samples <- function(df) {
+  df$genotype <- factor(df$genotype, 
+                        levels = c("B73", "Mo17", "b015", 
+                                   "b131", "b172", "m047", 
+                                   "B73xMo17", "B73xb015", 
+                                   "b131xB73", "B73xb172", 
+                                   "b172xB73", "m047xMo17"), ordered = T)
+  return(df)
 }
 ```
+
+1.  
+
+# 
+
+# B73 and Mo17 NOR characterization
+
+# 
 
 ## rDNA subunits annotation
 
@@ -1281,29 +1413,6 @@ lp[[4]]
 
 Plants were grown in controlled growth chambers
 
-## R libraries
-
-``` r
-# Plotting packages
-library(tidyverse)
-library(ggpubr)
-
-# Statistics for agronomy (https://cran.r-project.org/web/packages/agricolae/agricolae.pdf)
-library(agricolae)
-library(multcomp)
-library(multcompView)
-library(emmeans)
-
-# Plot variable correlation
-library(corrplot)
-
-# linear mixed-effects model 
-library(lme4)
-
-library(remedy)
-library(styler)
-```
-
 ``` r
 df <- read.delim("data/phenotyping/data_phenotyping_growth_chamber.txt", stringsAsFactors = T, dec = ",")
 
@@ -1646,29 +1755,6 @@ on 15.05.2024 and harvested on 26.11.2024.
 ### 2025
 
 ![](images/field_plan_2025.png)
-
-## R libraries
-
-``` r
-# Plotting packages
-library(tidyverse)
-library(ggpubr)
-
-# Statistics for agronomy
-library(agricolae)
-library(multcomp)
-library(multcompView)
-library(emmeans)
-
-# Plot variable correlation
-library(corrplot)
-
-# linear mixed-effects model 
-library(lme4)
-
-library(remedy)
-library(styler)
-```
 
 ## Data
 
@@ -2608,161 +2694,6 @@ repetitions of each sample, paired-end reads (use the option
 
 Add tables once the SRR numbers are available.
 
-## R libraries
-
-``` r
-library(tidyverse)
-library(ggpubr)
-library(gghighlight)
-library(DESeq2)
-library(Biostrings)
-library(viridis)
-library(tximport)
-library(EnhancedVolcano)
-library(ComplexHeatmap)
-library(SuperExactTest)
-
-fasta_to_df <- function(path){
-  fasta = readLines(path)
-  ids = grepl(">", fasta)
-  f = data.frame(
-    id = sub(">", "", fasta[ids]),
-    sequence = tapply(fasta[!ids], cumsum(ids)[!ids], function(x) {
-      paste(x, collapse = "")
-    }))
-  return(f)
-}
-
-make_fasta <-  function(vector_sequence, path_output, sequence_names){
-  if(is.vector(vector_sequence)){
-    len_seq <- length(vector_sequence)
-    Xfasta <- character(len_seq * 2)
-    if(missing(sequence_names)){
-      Xfasta[c(TRUE, FALSE)] <- paste0(">seq", 1:len_seq)
-    } else {
-      Xfasta[c(TRUE, FALSE)] <- sequence_names
-    }
-    Xfasta[c(FALSE, TRUE)] <- as.character(vector_sequence)
-    writeLines(Xfasta, path_output)
-  } 
-  else {
-      stop("Argument is not a vector")
-    }
-}
-
-# Source function for GO analysis (download repo https://github.com/johanzi/GOMAP_maize_B73_NAM5)
-source("P:/git_repositories/GOMAP_maize_B73_NAM5/go_functions.R", chdir = T)
-
-
-perform_GO <- function(list_genes){
-
-  list_ego_results <- ego_analysis(list_genes)
-  
-  lapply(list_ego_results, function(x) sum(x@result$p.adjust < 0.05))
-  
-  df_ego_analysis <- enrichResult2dataframe(list_ego_results)
-  
-  df_ego_analysis_significant <- df_ego_analysis %>% dplyr::filter(p.adjust < 0.05)
-  
-  p1 <- df_ego_analysis_significant %>% filter(ontology=="BP") %>% arrange(qvalue) %>% 
-    head(10) %>% 
-    mutate(Description = fct_reorder(Description, FoldEnrich)) %>%
-    ggplot(aes(x=FoldEnrich, y=Description, color=-log10(qvalue))) +
-    geom_point(aes(size = Count))  + xlab("Fold enrichment") + 
-    ylab("GO term") + 
-    ggtitle("BP GO enrichment") +
-    theme_bw() +
-    theme(axis.text.x = element_text(color="black"),
-          axis.text.y = element_text(color="black"),
-          axis.ticks = element_line(color = "black")) +
-    theme(plot.title = element_text(hjust = 0.5)) +
-    scale_size_area(max_size = 10) +
-    scale_color_viridis()
-  
-  p2 <- df_ego_analysis_significant %>% filter(ontology=="MF") %>% arrange(qvalue) %>% 
-    head(10) %>% 
-    mutate(Description = fct_reorder(Description, FoldEnrich)) %>%
-    ggplot(aes(x=FoldEnrich, y=Description, color=-log10(qvalue))) +
-    geom_point(aes(size = Count))  + xlab("Fold enrichment") + 
-    ylab("GO term") + 
-    ggtitle("MF GO enrichment") +
-    theme_bw() +
-    theme(axis.text.x = element_text(color="black"),
-          axis.text.y = element_text(color="black"),
-          axis.ticks = element_line(color = "black")) +
-    theme(plot.title = element_text(hjust = 0.5)) +
-    scale_size_area(max_size = 10) +
-    scale_color_viridis()
-  
-  p3 <- df_ego_analysis_significant %>% filter(ontology=="CC") %>% arrange(qvalue) %>% 
-    head(10) %>% 
-    mutate(Description = fct_reorder(Description, FoldEnrich)) %>%
-    ggplot(aes(x=FoldEnrich, y=Description, color=-log10(qvalue))) +
-    geom_point(aes(size = Count))  + xlab("Fold enrichment") + 
-    ylab("GO term") + 
-    ggtitle("CC GO enrichment") +
-    theme_bw() +
-    theme(axis.text.x = element_text(color="black"),
-          axis.text.y = element_text(color="black"),
-          axis.ticks = element_line(color = "black")) +
-    theme(plot.title = element_text(hjust = 0.5)) +
-    scale_size_area(max_size = 10) +
-    scale_color_viridis()
-
-    p4 <- df_ego_analysis_significant %>% arrange(qvalue) %>% 
-    head(10) %>% 
-    mutate(Description = fct_reorder(Description, FoldEnrich)) %>%
-    ggplot(aes(x=FoldEnrich, y=Description, color=-log10(qvalue))) +
-    geom_point(aes(size = Count))  + xlab("Fold enrichment") + 
-    ylab("GO term") + 
-    ggtitle("GO enrichment") +
-    theme_bw() +
-    theme(axis.text.x = element_text(color="black"),
-          axis.text.y = element_text(color="black"),
-          axis.ticks = element_line(color = "black")) +
-    theme(plot.title = element_text(hjust = 0.5)) +
-    scale_size_area(max_size = 10) +
-    scale_color_viridis()
-  
-  return(list(p1,p2,p3,p4))
-  
-}
-
-
-plot_gene <- function(geneID) {
-  
-  data <- plotCounts(dds,
-    gene = geneID, intgroup = "genotype",
-    main = geneID, return = TRUE
-  )
-
-  data$genotype <- factor(data$genotype, 
-                          levels = c("B73", "Mo17", "b015", "b131", 
-                                     "b172", "m047", "B73xMo17", 
-                                     "B73xb015", "b131xB73", "B73xb172", 
-                                     "b172xB73", "m047xMo17"), ordered = T)
-
-  p <- data %>%
-    ggplot(aes(x = genotype, y = count)) +
-    geom_boxplot(fill = "white", outlier.colour = NA) +
-    geom_point(size = 2) +
-    theme_bw() +
-    ggtitle(geneID) +
-    theme(plot.title = element_text(hjust = 0.5)) +
-    ylab("Normalized read count") +
-    xlab("Genotype") +
-    theme(axis.text.x = element_text(angle = 90, hjust = 1))
-  
-  return(p)
-  
-}
-
-reorder_samples <- function(df){
-    df$genotype <- factor(df$genotype, levels = c("B73", "Mo17", "b015", "b131", "b172", "m047", "B73xMo17", "B73xb015", "b131xB73", "B73xb172", "b172xB73", "m047xMo17"), ordered = T)
-    return(df)
-}
-```
-
 ## Ressources
 
 ### Genes co-regulated genes with rRNAs (Li et al., 2018)
@@ -3021,6 +2952,147 @@ for i in *bam; do
   samtools view -b $i 1 2 3 4 5 6 7 8 9 10 > only_chr_bam/$i
 done
 ```
+
+### Map introgression
+
+Marion finished the call. Scripts available on
+<https://github.com/mpitz123/Genotyping_NILs>
+
+``` r
+require(data.table)
+require(dplyr)
+require(ggplot2)
+
+regions_all<-list()
+
+for (i in 1:10) {
+  read.csv(paste0("data/introgression_call/all_regions_", i, "_.csv"))->regions_all[[i]]
+}
+
+rbindlist(regions_all)->regions_all
+
+#B73 "#0070c0ff" and red for Mo17 "#ff0000ff" 
+  # 10 lines
+regions_all%>%
+  filter(!region%in%c("A/B", "NIL_specific"))%>%
+  ggplot() +
+  geom_segment(
+    aes(
+      x = as.integer(start) / 1000000,
+      xend = as.integer(end) / 1000000,
+      y = factor(NIL, levels = rev(unique(NIL))),
+      yend = factor(NIL, levels = rev(unique(NIL))),
+      color = region), linewidth = 3)+
+  scale_color_manual(name="Haplotype", values = c("#0070c0ff" ,"#ff0000ff"),labels=c("B73", "Mo17"))+
+  facet_grid(rows=vars(chromosome), scales="free_x")+
+  labs(x="Position (Mbp)", y="NIL")+
+  theme_classic() +
+  theme(axis.text.x = element_text(size = 11),
+        legend.text=element_text(size=11),
+        strip.text.x = element_text(size = 11), 
+        legend.text.align = 0)
+```
+
+![](images/map_introgressions.png)
+
+### Genes in introgression
+
+Regions A/A: B73 Regions B/B: Mo17
+
+``` r
+regions_genes <- list()
+
+for (i in 1:10) {
+  read.csv(paste0("data/introgression_call/genes_introgression/regions_genes_chr_", i, ".csv"))-> regions_genes[[i]]
+}
+
+names(regions_genes) <- paste0("chr", 1:10)
+
+
+b015_regions_genes <- lapply(regions_genes, \(df) {
+  df |> filter(region == "B/B", NIL=="b015")|> pull(gene)
+})
+
+b131_regions_genes <- lapply(regions_genes, \(df) {
+  df |> filter(region == "B/B", NIL=="b131")|> pull(gene)
+})
+
+b172_regions_genes <- lapply(regions_genes, \(df) {
+  df |> filter(region == "B/B", NIL=="b172")|> pull(gene)
+})
+
+m047_regions_genes <- lapply(regions_genes, \(df) {
+  df |> filter(region == "A/A", NIL=="m047") |> pull(gene)
+})
+
+list_introgressed_genes <- list(b015_regions_genes, b131_regions_genes, b172_regions_genes, m047_regions_genes)
+
+names(list_introgressed_genes) <- c("b015","b131","b172","m047")
+
+# Collapse each list to merge genes from all chromosome
+list_introgressed_genes_all <- lapply(list_introgressed_genes_all, unlist)
+list_introgressed_genes_all <- lapply(list_introgressed_genes_all, as.vector)
+names(list_introgressed_genes_all) <- c("b015","b131","b172","m047")
+
+saveRDS(list_introgressed_genes_all, "data/introgression_call/list_introgressed_genes.Rds")
+
+# % of genes introgressed (total = 39091)
+lapply(list_introgressed_genes_all, function(x) (length(x)/39091)*100)
+```
+
+    $b015
+    [1] 5.89394
+
+    $b131
+    [1] 6.321148
+
+    $b172
+    [1] 6.026963
+
+    $m047
+    [1] 6.01673
+
+5 to 6% of genes introgressed so it actually follows the expected level
+of introgression for the NILs (BC3S4) (around 6.3% of introgressed
+material expected).
+
+``` bash
+/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rnaseq/introgression_call/genes_introgression
+```
+
+#### Overlap
+
+``` r
+venn_obj <- venn.diagram(
+  x = list_introgressed_genes_all,
+  filename = NULL,
+  fill = c("#a6cee3", "#1f78b4", "#b2df8a", "#33a02c"),
+  alpha = 0.5, lty = "blank",
+  cex = 0.9,
+  cat.cex = 1.1, cat.fontface = "bold"
+)
+
+grid.newpage()
+grid.draw(venn_obj)
+```
+
+![](images/overlap_introgressed_genes.png)
+
+Check on which chromosomes are the 197 overlapping all 4 NILs
+
+``` r
+gene_info <- read.delim("data/annotations/gene.clean.bed", header=FALSE)
+names(gene_info) <- c("chr","start","end","geneID")
+
+
+overlap_all <- Reduce(intersect, list_introgressed_genes_all)
+
+# Get geneID and chromosome position
+
+gene_info_overlap <- gene_info %>% filter(geneID %in%  overlap_all)
+```
+
+All 197 genes on chromosome 6
 
 1.  
 
@@ -3976,6 +4048,74 @@ ggplot(pcaData, aes(PC1, PC2, color = NOR, label = sample)) +
 
 ![](images/PCA_salmon_NOR.png)
 
+### PCA gene expression without introgressed genes
+
+``` r
+# Upload the coldata file for all experiment
+coldata <- read.table ("data/rnaseq/coldata_all.txt", header=T)
+
+# Convert variables as factor
+coldata[] <- lapply(coldata, as.factor)
+
+# Import tx2gene file
+tx2gene <- read.table("data/rnaseq/tx2gene.txt", quote="\"", comment.char="")
+
+# Path to quant.sf files
+files <- file.path("data/rnaseq/salmon_mapping", coldata$sample, "quant.sf")
+names(files) <- coldata$sample
+all(file.exists(files))
+
+# Import salmon data
+txi <- tximport(files, type="salmon", tx2gene=tx2gene)
+
+# Check if sample names match in txi and coldata
+colnames(txi$abundance)== coldata$sample
+
+saveRDS(txi, "data/rnaseq/txi_all.rds")
+
+
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromTximport(txi,
+                  colData = coldata,
+                  design = ~ 1)
+
+
+list_genes_introgressions <- readRDS("data/introgression_call/list_introgressed_genes.Rds")
+
+list_genes_introgressions_merged <- unique(unlist(list_genes_introgressions))
+# 7376 genes
+
+#dds <- dds[!rownames(dds) %in% list_genes_introgressions_merged, ]
+
+# Variance stabilizing transformation
+vsd <- vst(dds, blind=TRUE)
+
+# Create PCA
+pcaData <- plotPCA(vsd, intgroup=c("sample", "NOR"), returnData=TRUE)
+
+# Get percentage variation
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+
+col <- c("#1b9e77","#d95f02")
+
+ggplot(pcaData, aes(PC1, PC2, color = NOR, label = sample)) +
+  xlab(paste0("PC1: ", percentVar[1], "% variance")) +
+  ylab(paste0("PC2: ", percentVar[2], "% variance")) +
+  ggtitle("PCA gene expression") +
+  theme_bw() +
+  scale_color_manual(values=col) + 
+  geom_text(size = 3) +
+  theme(
+    axis.text.x = element_text(color = "black"),
+    axis.text.y = element_text(color = "black"),
+    axis.ticks = element_line(color = "black")
+  ) +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  scale_y_continuous(labels = scales::comma_format())
+```
+
+![](images/PCA_without_introgressed_genes.png)
+
 ### Expression genes RegionA
 
 The 56 genes annotated in B73 RegionA should be absent in Mo17 and
@@ -4865,6 +5005,103 @@ lp[[2]]
 lp[[3]]
 lp[[4]]
 ```
+
+#### Overlap DEGs with introgressed genes
+
+``` r
+list_introgressed_genes_all <- readRDS("data/introgression_call/list_introgressed_genes.Rds")
+
+list_files <- c("sig_DEG_B73_b015_B73xb015.txt",
+                "sig_DEG_B73_Mo17_B73xMo17.txt",
+                "sig_DEG_b131_B73_b131xB73.txt",
+                "sig_DEG_b172_B73_B73xb172_b172xB73.txt",
+                "sig_DEG_Mo17_m047_m047xMo17.txt")
+
+DEG_list <- list()
+
+for (i in 1:length(list_files)){
+  DEG_list[[list_files[[i]]]] <- read.csv(paste("data/rnaseq/",list_files[[i]], sep=""), sep="\t")
+}
+```
+
+##### b015
+
+``` r
+require(GeneOverlap)
+overlap <- newGeneOverlap(DEG_list$sig_DEG_B73_b015_B73xb015.txt$geneID,list_introgressed_genes_all$b015, genome.size=39091)
+testGeneOverlap(overlap)
+```
+
+    GeneOverlap object:
+    listA size=2325
+    listB size=2304
+    Intersection size=114
+    Overlapping p-value=0.99
+    Jaccard Index=0.0
+
+##### b131
+
+``` r
+require(GeneOverlap)
+overlap <- newGeneOverlap(DEG_list$sig_DEG_b131_B73_b131xB73.txt$geneID,list_introgressed_genes_all$b131, genome.size=39091)
+testGeneOverlap(overlap)
+```
+
+    GeneOverlap object:
+    listA size=167
+    listB size=2471
+    Intersection size=18
+    Overlapping p-value=0.019
+    Jaccard Index=0.0
+
+##### b172
+
+``` r
+require(GeneOverlap)
+overlap <- newGeneOverlap(DEG_list$sig_DEG_b172_B73_B73xb172_b172xB73.txt$geneID,list_introgressed_genes_all$b172, genome.size=39091)
+testGeneOverlap(overlap)
+```
+
+    GeneOverlap object:
+    listA size=76
+    listB size=2356
+    Intersection size=4
+    Overlapping p-value=0.68
+    Jaccard Index=0.0
+
+##### m047
+
+``` r
+require(GeneOverlap)
+overlap <- newGeneOverlap(DEG_list$sig_DEG_Mo17_m047_m047xMo17.txt$geneID,list_introgressed_genes_all$m047, genome.size=39091)
+testGeneOverlap(overlap)
+```
+
+    GeneOverlap object:
+    listA size=28
+    listB size=2352
+    Intersection size=2
+    Overlapping p-value=0.51
+    Jaccard Index=0.0
+
+##### All
+
+``` r
+# 2999
+DEG_list_geneID <- unique(unlist(lapply(DEG_list, `[[`, "geneID")))
+
+list_introgressed_genes <- unique(unlist(list_introgressed_genes_all))
+
+overlap <- newGeneOverlap(DEG_list_geneID,list_introgressed_genes, genome.size=39091)
+testGeneOverlap(overlap)
+```
+
+    GeneOverlap object:
+    listA size=2999
+    listB size=7376
+    Intersection size=535
+    Overlapping p-value=0.94
+    Jaccard Index=0.1
 
 1.  
 2.  
@@ -10082,7 +10319,7 @@ ggplot(df2, aes(x = size, y = RPM_mean, fill = genotype)) +
 Check expression of annotated miRNAs in the datasets.
 
 ``` bash
-# Download list of mature miRNAs
+# Download list of mature miRNAs (Release 23.1 (Sep 2026))
 wget https://www.mirbase.org/download/mature.fa
 
 # Subset only miRNAs annotated in maize
@@ -10093,11 +10330,33 @@ cut -d' ' -f1 mature_zma.fa | sed 's/U/T/g' > mature_zma_U_to_T.fa
 
 # Check number of sequences
 grep -v ">" mature_zma_U_to_T.fa | sort | wc -l
-325
+331
+
+# MIMA naming system (e.g. MIMAT0022262)
+cut -d' '  -f2 mature_zma.fa | grep "MIMA" | sort | uniq | wc -l
+331
+# All sequences have unique identifier (Accession)
 
 # Unique sequences
 grep -v ">" mature_zma_U_to_T.fa | sort | uniq | wc -l
-207
+231
+
+seqkit stats mature_zma_U_to_T.fa
+file                  format  type  num_seqs  sum_len  min_len  avg_len  max_len
+mature_zma_U_to_T.fa  FASTA   DNA        331    7,168       19     21.7       27
+
+grep -v ">" mature_zma_U_to_T.fa | awk '{print length}' | sort | uniq -c
+      6 19
+     37 20
+    176 21
+     53 22
+      9 23
+     12 24
+     32 25
+      5 26
+      1 27
+
+# Most are 176 nt
 ```
 
 ### Expression levels
@@ -10722,8 +10981,8 @@ Run only one file first to generate the bowtie index. Run took 27 min.
 #SBATCH --mem=10G
 #SBATCH --time=01:00:00
 #SBATCH --partition=scc-cpu
-#SBATCH --output=slurm/job-%x-%j.out # will be saved as job-{name}-{jobid}.out
-#SBATCH --error=slurm/job-%x-%j.err # will be saved as job-{name}-{jobid}.err
+#SBATCH --output=slurm/job-%x-%j.out 
+#SBATCH --error=slurm/job-%x-%j.err
 #SBATCH --mail-type=END
 #SBATCH --mail-user=johan.zicola@uni-goettingen.de
 
@@ -10734,7 +10993,7 @@ export PATH="$HOME/bin/CleaveLand4/GSTAr_v1-0:$PATH"
 # Modify shebang to "#!/usr/bin/env perl" in CleaveLand4_v1.pl
 perl ~/bin/CleaveLand4/CleaveLand4_v1.pl -e B73.trimmed.fa -u miR168a_sRNA.fa \
   -n Zm-B73-REFERENCE-NAM-5.0_Zm00001eb.1.cdna.fa \
-  -o cleaveland_output/degradome_plots_miR166a_B73 -t > cleaveland_output/results_miR166a_B73.txt
+  -o cleaveland_output/degradome_plots_miR168a_B73 -t > cleaveland_output/results_miR168a_B73.txt
 ```
 
 Then process the other fasta files, one at a time due to overlapping
@@ -10752,8 +11011,8 @@ temporary bam files
 #SBATCH --mem=10G
 #SBATCH --time=06:00:00
 #SBATCH --partition=scc-cpu
-#SBATCH --output=slurm/job-%x-%j.out # will be saved as job-{name}-{jobid}.out
-#SBATCH --error=slurm/job-%x-%j.err # will be saved as job-{name}-{jobid}.err
+#SBATCH --output=slurm/job-%x-%j.out
+#SBATCH --error=slurm/job-%x-%j.err
 #SBATCH --mail-type=END
 #SBATCH --mail-user=johan.zicola@uni-goettingen.de
 
@@ -10764,7 +11023,7 @@ export PATH="$HOME/bin/CleaveLand4/GSTAr_v1-0:$PATH"
 while read fasta_file; do
 perl ~/bin/CleaveLand4/CleaveLand4_v1.pl -e $fasta_file -u miR168a_sRNA.fa \
   -n Zm-B73-REFERENCE-NAM-5.0_Zm00001eb.1.cdna.fa \
-  -o cleaveland_output/degradome_plots_miR166a_${fasta_file%%.*} -t > cleaveland_output/results_miR166a_${fasta_file%%.*}.txt
+  -o cleaveland_output/degradome_plots_miR168a_${fasta_file%%.*} -t > cleaveland_output/results_miR168a_${fasta_file%%.*}.txt
 done < list_fasta.txt
 ```
 
@@ -10812,6 +11071,150 @@ done < list_fasta.txt
     # Category 2:1540436
     # Category 3:783302
     # Category 4:3639270
+
+    ==> b131.trimmed.fa_dd.txt <==
+    # CleaveLand4 degradome density
+    # Thu Sep 24 14:02:24 CEST 2026
+    # Degradome Reads:b131.trimmed.fa
+    # Transcriptome:Zm-B73-REFERENCE-NAM-5.0_Zm00001eb.1.cdna.fa
+    # TranscriptomeCharacters:131706600
+    # Mean Degradome Read Size:27
+    # Estimated effective Transcriptome Size:129748047
+    # Category 0:36471
+    # Category 1:43660
+    # Category 2:1974305
+    # Category 3:1133554
+    # Category 4:4256311
+
+    ==> b131xB73.trimmed.fa_dd.txt <==
+    # CleaveLand4 degradome density
+    # Thu Sep 24 14:20:49 CEST 2026
+    # Degradome Reads:b131xB73.trimmed.fa
+    # Transcriptome:Zm-B73-REFERENCE-NAM-5.0_Zm00001eb.1.cdna.fa
+    # TranscriptomeCharacters:131706600
+    # Mean Degradome Read Size:27
+    # Estimated effective Transcriptome Size:129748047
+    # Category 0:32660
+    # Category 1:39048
+    # Category 2:1465507
+    # Category 3:739281
+    # Category 4:3668665
+
+| Peak category | B73       | Mo17      | B73xMo17  | b131      | b131xB73  |
+|---------------|-----------|-----------|-----------|-----------|-----------|
+| 0             | 38,314    | 33,605    | 37,731    | 36,471    | 32,660    |
+| 1             | 40,967    | 42,772    | 44,325    | 43,660    | 39,048    |
+| 2             | 2,164,938 | 1,540,436 | 1,928,714 | 1,974,305 | 1,465,507 |
+| 3             | 1,304,484 | 783,302   | 1,114,587 | 1,133,554 | 739,281   |
+| 4             | 4,570,551 | 3,639,270 | 4,110,400 | 4,256,311 | 3,668,665 |
+
+The numbers are quite similar across samples.
+
+### Check miR168 degradome profile
+
+miR168 also acts as positive control as we know its target.
+
+``` r
+list_files <- c("results_miR168a_B73.txt",
+                "results_miR168a_Mo17.txt",
+                "results_miR168a_B73xMo17.txt",
+                "results_miR168a_b131.txt",
+                "results_miR168a_b131xB73.txt")
+
+list_cleaveland <- list()
+
+for (i in 1:length(list_files)){
+  list_cleaveland[[list_files[[i]]]] <- format_cleaveland_output(paste("data/degradome/cleaveland_output/",list_files[[i]],sep=""))
+}
+
+# Rename
+names(list_cleaveland) <- c("B73","Mo17","B73xMo17","b131","b131xB73")
+
+list_cleaveland_sig <- lapply(list_cleaveland, \(df) {
+  df |> filter(
+    DegradomeCategory ==0,
+    DegradomePval <0.05
+  )
+})
+
+# Check overlap geneID
+list_geneID <- lapply(list_cleaveland_sig, function(x) unique(x$geneID))
+
+
+
+venn_obj <- venn.diagram(
+  x = list_geneID,
+  filename = NULL,
+  fill = c("#3a86d4", "#f4a259", "#5fad56", "#d6584f","red"),
+  alpha = 0.5, lty = "blank",
+  cex = 0.9,
+  cat.cex = 0.9, cat.fontface = "bold"
+)
+
+grid.newpage()
+grid.draw(venn_obj)
+```
+
+![](images/overlap_target_miR168.png)
+
+``` r
+writeLines(Reduce(union, list_geneID))
+```
+
+Zm00001eb062460 Zm00001eb265610 Zm00001eb303810 Zm00001eb355240
+Zm00001eb387280 Zm00001eb432100 Zm00001eb034940
+
+### miRNA analysis
+
+Find all miRNAs in our data
+
+``` r
+df_miRNA <- fasta_to_df("data/annotations/mature_zma_U_to_T.fa")
+
+cts <- readRDS("data/srnaseq/cts_17_30nt_no_b131xB73_rep1.Rds")
+
+seq_cts <- rownames(cts)
+
+seq_cts_miRNA <- intersect(seq_cts, df_miRNA$sequence)
+
+# 92 sequences
+
+make_fasta(seq_cts_miRNA, "data/srnaseq/miRNA_in_dataset.fa")
+```
+
+Only 92 sequences so run directly Cleaveland
+
+``` bash
+
+#!/bin/bash
+#
+#SBATCH --job-name=Cleaveland
+#SBATCH --mem=10G
+#SBATCH --time=48:00:00
+#SBATCH --partition=scc-cpu
+#SBATCH --output=slurm/%x-%j.out 
+#SBATCH --error=slurm/%x-%j.err
+#SBATCH --mail-type=END
+#SBATCH --mail-user=johan.zicola@uni-goettingen.de
+
+module load gcc/14.2.0 openmpi/5.0.6 bowtie samtools perl/5.40.0 r/4.5.2
+
+export PATH="$HOME/bin/CleaveLand4/GSTAr_v1-0:$PATH"
+
+while read degradome_file; do
+  perl ~/bin/CleaveLand4/CleaveLand4_v1.pl \
+  -u analysis_miRNA/miRNA_in_dataset.fa \
+  -d $degradome_file \
+  -n Zm-B73-REFERENCE-NAM-5.0_Zm00001eb.1.cdna.fa \
+  -c 2 \
+  -p 0.05 \
+  -r 0.8 \
+  -o analysis_miRNA/degradome_plots_miRNA_${degradome_file%%.*} -t > \
+  analysis_miRNA/results_miRNA_${degradome_file%%.*}.txt
+done < list_degradome_files_left.txt
+```
+
+Job did 2 samples in 6 hours, need to relaunch for last 4 samples
 
 ### Understand p-value calculation
 
@@ -10879,81 +11282,6 @@ The 3 first alignments return a significant p-values but not the fourth.
 This because it much more likely for a sRNA to map a degradome peak of
 category 4 because there are many more of these peaks.
 
-## HPC implementation
-
-HPC implementation =\> See slide 776 Pollen PWT
-
-- Change of script GSTAr.pl =\> GSTAr_v1.pl to create a more complex
-  unique job identifier to avoid concurrent GSTAr runs to use the same
-  temporary files.
-
-``` bash
-# Old job ID function
-#my $id_file = int(rand(10000));
-# New job ID function
-my $id_file = int(gettimeofday * 100000000);
-```
-
-``` bash
-
-cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/degradome_data/
-
-module load gcc/14.2.0 bowtie/1.3.1
-
-srun --time=03:00:00 --mem=500M -p medium perl ~/bin/CleaveLand4/GSTAr_v1-0/GSTAr_v1.pl -t miRNA_present.fa Zm-B73-REFERENCE-NAM-5.0_Zm00001eb.1.cdna.fa > GSTAR_output/miRNA_present.gstar.txt &
-
-# Do on ASUS (because HPC misses perl libraries)
-perl ~/bin/CleaveLand4/CleaveLand4.pl -g GSTAR_output/miRNA_present.gstar.txt -d SRR28009042.trimmed.fasta_dd.txt -o degradome_plots -t > miRNA_results.txt
-```
-
-``` r
-# Get significant hits
-df_cleaveland_raw <- read.delim("data/degradome/miRNAs/miRNA_results.txt", 
-                                header=TRUE, skip = 8)
-
-# Retrieve query sRNAs and target region from column "Sequence"
-df_cleaveland <- df_cleaveland_raw %>% 
-  separate(Sequence, c("target_seq", "query_seq"),sep = "&", remove=F)
-
-# Change Us to Ts
-df_cleaveland$target_seq <- gsub("U", "T", df_cleaveland$target_seq)
-df_cleaveland$query_seq <- gsub("U", "T", df_cleaveland$query_seq)
-
-# Remove hyphens from sequences (prevent querying afterwards)
-df_cleaveland$target_seq <- gsub("-", "", df_cleaveland$target_seq)
-df_cleaveland$query_seq <- gsub("-", "", df_cleaveland$query_seq)
-
-# Get unique geneID
-df_cleaveland <- df_cleaveland %>% 
-  separate(Transcript, c("geneID", "Tnum"),sep = "_", remove = F)
-
-
-df_miRNA <- fasta_to_df("data/mature_zma_U_to_T.fa")
-df_miRNA$size <- nchar(df_miRNA$sequence)
-df_miRNA$miR_family <- sub(".*(miR[0-9]+)[a-z]?.*", "\\1", df_miRNA$id)
-
-df_miRNA_sub <- df_miRNA %>% select(sequence,miR_family) %>% unique()
-
-df_cleaveland_miRNA <- merge(df_cleaveland, df_miRNA_sub, by.x="query_seq", by.y="sequence")
-
-df_cleaveland_miRNA <- df_cleaveland_miRNA %>% relocate(miR_family, .before="DegradomeCategory")
-
-write_delim(df_cleaveland_miRNA, "data/cleaveland_analysis/miRNAs/miRNAs_results_summary.txt", delim="\t")
-
-df_cleaveland_cleaned <- df_cleaveland_miRNA %>% filter(DegradomePval < 0.05) %>%
-  filter(DegradomeCategory %in% c("0","1"))
-
-# Number of genes targeted
-length(unique(df_cleaveland_cleaned$geneID))
-# 19
-
-# Number of miRNAs overlapping target genes
-length(unique(df_cleaveland_cleaned$query_seq))
-# 11
-
-writeLines(unique(df_cleaveland_cleaned$geneID))
-```
-
 ## Cleaveland run on RISC-loaded rRFs
 
 Focus on 20-24nt rDNA-mapped sRNAs also found in the TraPR dataset.
@@ -10993,7 +11321,6 @@ cd
 # Get cDNA sequences from B73 NAM5
 wget https://download.maizegdb.org/Zm-B73-REFERENCE-NAM-5.0/Zm-B73-REFERENCE-NAM-5.0_Zm00001eb.1.cdna.fa.gz
 gunzip Zm-B73-REFERENCE-NAM-5.0_Zm00001eb.1.cdna.fa.gz
-
 
 
 module load gcc bowtie samtools
@@ -11042,39 +11369,55 @@ rRF_20_24nt_TraPR_cDNA_mapped.fa  FASTA   DNA     16,416  362,389       20     2
 
 From 47,125 sequences, we end up with 16,416. Still many …
 
-## Parallel run HPC
+Restrict to 21 nt sequences only
+
+``` bash
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/trapr_data/cDNA_B73
+
+seqkit seq -m 21 -M 21 rRF_20_24nt_TraPR_cDNA_mapped.fa > rRF_21nt_TraPR_cDNA_mapped.fa
+
+seqkit stats rRF_21nt_TraPR_cDNA_mapped.fa
+file                           format  type  num_seqs  sum_len  min_len  avg_len  max_len
+rRF_21nt_TraPR_cDNA_mapped.fa  FASTA   DNA      3,439   72,219       21       21       21
+```
+
+3439 sequences. Way better!
 
 ### Parallel GSTAr runs
 
-The HPC was not happy about my thousands of jobs sent to SLURM. I
-therefore better analyze sequence in bigger number and do larger jobs.
-Let’s say 5 min per sequence, 50 seq per job =\> 250 min =\> 5h job
+Change of script GSTAr.pl =\> GSTAr_v1.pl to create a more complex
+unique job identifier to avoid concurrent GSTAr runs to use the same
+temporary files. Run GSTAr independently of Cleaveland to generate all
+hybrid possibilities, then feed a concatenated file combining all GSTAr
+outputs combined into Cleaveland. Since RNAplex is the most
+time-consuming part of the pipeline, splitting the input sRNAs for this
+part is speeding up the process tremendously.
+
+``` bash
+# Old job ID function
+#my $id_file = int(rand(10000));
+# New job ID function
+my $id_file = int(gettimeofday * 100000000);
+```
 
 ``` bash
 
-cd /mnt/ceph-hdd/projects/scc_uanp_scholten/people/zicola/projects/pollen_vesicles/data/degradome/cleaveland_analysis
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/degradome_data/trimmed_fastq/cleaveland_run
 
-fasta_rRFs="/mnt/ceph-hdd/projects/scc_uanp_scholten/people/zicola/projects/pollen_vesicles/data/sRNA/trimmed_fastq/fasta/mapped/fasta/collapsed/sRNA_18_26nt/mapped_cDNA_antisense/rRF_mapping/df_sRNA_mapped_cDNA_rRFs_filtered.fa"
+cp /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/trapr_data/cDNA_B73/rRF_21nt_TraPR_cDNA_mapped.fa .
 
-# Keep only 21-22-nt sRNAs
-seqkit seq -m 21 -M 22 $fasta_rRFs > df_sRNA_mapped_cDNA_21_22nt_rRFs_filtered.fa
+# Split by 100 sequences each
+seqkit split rRF_21nt_TraPR_cDNA_mapped.fa -s 100 -O rRF_21nt_fasta_files
 
-seqkit stats df_sRNA_mapped_cDNA_21_22nt_rRFs_filtered.fa
-file                                          format  type  num_seqs  sum_len  min_len  avg_len  max_len
-df_sRNA_mapped_cDNA_21_22nt_rRFs_filtered.fa  FASTA   DNA      1,705   36,748       21     21.6       22
+cd rRF_21nt_fasta_files
 
-# Split by 50 sequences each
-seqkit split df_sRNA_mapped_cDNA_21_22nt_rRFs_filtered.fa -s 50 -O fasta_files
-
-cd fasta_files
-
-rename "df_sRNA_mapped_cDNA_21_22nt_rRFs_filtered." "" *fa
+rename "rRF_21nt_TraPR_cDNA_mapped." "" *fa
 
 ll *fa | wc -l
 35
 ```
 
-I end up analysing 1705 sequences splitted in 35 fasta files.
+I end up analysing 3439 sequences splitted in 35 fasta files.
 
 ``` bash
 
@@ -11083,14 +11426,14 @@ I end up analysing 1705 sequences splitted in 35 fasta files.
 #SBATCH --job-name=GSTAR_mapping
 #SBATCH --mem=500M
 #SBATCH --time=05:00:00
-#SBATCH --partition=medium
-#SBATCH --output=slurm.%A.out
-#SBATCH --error=slurm.%A.err
+#SBATCH --partition=scc-cpu
+#SBATCH --output=slurm/GSTAR_mapping.%A.%a.out
+#SBATCH --error=slurm/GSTAR_mapping.%A.%a.err
 #SBATCH --array=1-35
 
-module load gcc/14.2.0 bowtie/1.3.1
+export PATH="$HOME/bin/CleaveLand4/GSTAr_v1-0:$PATH"
 
-input_fasta=$(ls -1 fasta_files/*fa | sed -n ${SLURM_ARRAY_TASK_ID}p)
+input_fasta=$(ls -1 rRF_21nt_fasta_files/*fa | sed -n ${SLURM_ARRAY_TASK_ID}p)
 name_fasta=$(basename "$input_fasta")
 
 perl ~/bin/CleaveLand4/GSTAr_v1-0/GSTAr_v1.pl -t $input_fasta Zm-B73-REFERENCE-NAM-5.0_Zm00001eb.1.cdna.fa > GSTAR_output/${name_fasta%.*}.gstar.txt 
@@ -11098,7 +11441,224 @@ perl ~/bin/CleaveLand4/GSTAr_v1-0/GSTAr_v1.pl -t $input_fasta Zm-B73-REFERENCE-N
 mv $input_fasta fasta_processed
 ```
 
-The jobs finished within 100 minutes.
+Each array tool about 80-200 min
+
+### Merge GSTAr output
+
+Keep one header for all
+
+``` bash
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/degradome_data/trimmed_fastq/cleaveland_run/GSTAR_output
+
+head -n 8 part_001.gstar.txt >  header.txt
+
+# Then remove the first 8 lines of all output files
+for i in part*.gstar.txt; do
+  srun -p scc-cpu sed -i 1,8d $i &
+done
+
+# Concatenate all files
+srun -p scc-cpu cat header.txt *.gstar.txt > concatenated_results.txt
+
+# Rename Queries with the unsplit fasta file
+sed -i 's/rRF_21nt_fasta_files\/part_001.fa/rRF_21nt_TraPR_cDNA_mapped.fa/g' concatenated_results.txt
+
+mkdir ../rRF_21nt_TraPR_cDNA_mapped
+
+mv concatenated_results.txt ../rRF_21nt_TraPR_cDNA_mapped/concatenated_results_rRF_21nt_TraPR_cDNA_mapped.txt
+```
+
+### Cleaveland run
+
+Run the analysis on each degradome file
+
+``` bash
+
+\ls -1 *dd.txt > list_degradome_files.txt
+
+#!/bin/bash
+#
+#SBATCH --job-name=Cleaveland
+#SBATCH --mem=10G
+#SBATCH --time=06:00:00
+#SBATCH --partition=scc-cpu
+#SBATCH --output=slurm/Cleaveland-%x-%j.out 
+#SBATCH --error=slurm/Cleaveland-%x-%j.err
+#SBATCH --mail-type=END
+#SBATCH --mail-user=johan.zicola@uni-goettingen.de
+
+module load gcc/14.2.0 openmpi/5.0.6 bowtie samtools perl/5.40.0 r/4.5.2
+
+export PATH="$HOME/bin/CleaveLand4/GSTAr_v1-0:$PATH"
+
+while read degradome_file; do
+  perl ~/bin/CleaveLand4/CleaveLand4_v1.pl \
+  -g rRF_21nt_TraPR_cDNA_mapped/concatenated_results_rRF_21nt_TraPR_cDNA_mapped.txt \
+  -d $degradome_file \
+  -o rRF_21nt_TraPR_cDNA_mapped/degradome_plots_rRF_21nt_${degradome_file%%.*} -t > \
+  rRF_21nt_TraPR_cDNA_mapped/results_rRF_21nt_${degradome_file%%.*}.txt
+done < list_degradome_files.txt
+```
+
+Many R plots are generated and this take time. By adding the flag `-c 2`
+(0-2 peak category) and `-p 0.05` (p-value \< 0.05), I’ll end up with
+less plots to generate.
+
+I can also add `-r 0.8` (MFE defaulf threshold = 0.65) =\> Actually
+taken account only for the GSTAr part of the pipeline (here I already
+used GSTAr output files with `-g`.
+
+Do a test with B73xMo17 only
+
+``` r
+echo "B73xMo17.trimmed.fa_dd.txt" > list_degradome_B73xMo17.txt
+
+#!/bin/bash
+#
+#SBATCH --job-name=Cleaveland
+#SBATCH --mem=10G
+#SBATCH --time=06:00:00
+#SBATCH --partition=scc-cpu
+#SBATCH --output=slurm/Cleaveland-%x-%j.out 
+#SBATCH --error=slurm/Cleaveland-%x-%j.err
+#SBATCH --mail-type=END
+#SBATCH --mail-user=johan.zicola@uni-goettingen.de
+
+module load gcc/14.2.0 openmpi/5.0.6 bowtie samtools perl/5.40.0 r/4.5.2
+
+export PATH="$HOME/bin/CleaveLand4/GSTAr_v1-0:$PATH"
+
+while read degradome_file; do
+  perl ~/bin/CleaveLand4/CleaveLand4_v1.pl \
+  -g rRF_21nt_TraPR_cDNA_mapped/concatenated_results_rRF_21nt_TraPR_cDNA_mapped.txt \
+  -d $degradome_file \
+  -c 2 \
+  -p 0.05 \
+  -o rRF_21nt_TraPR_cDNA_mapped/degradome_plots_rRF_21nt_${degradome_file%%.*} -t > \
+  rRF_21nt_TraPR_cDNA_mapped/results_rRF_21nt_${degradome_file%%.*}.txt
+done < list_degradome_B73xMo17.txt
+```
+
+Matching GSTAr output to degradome takes about 125 Mb of ressource.
+About 250 Mb to generate R plots Job took 22 min compared to more than
+an hour with default parameter. 198 plots generated
+
+``` r
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/degradome_data/trimmed_fastq/cleaveland_run
+
+grep -w -v "B73xMo17.trimmed.fa_dd.txt" list_degradome_files.txt > list_degradome_files_wo_B73xMo17.txt
+
+#!/bin/bash
+#
+#SBATCH --job-name=Cleaveland
+#SBATCH --mem=10G
+#SBATCH --time=06:00:00
+#SBATCH --partition=scc-cpu
+#SBATCH --output=slurm/Cleaveland-%x-%j.out 
+#SBATCH --error=slurm/Cleaveland-%x-%j.err
+#SBATCH --mail-type=END
+#SBATCH --mail-user=johan.zicola@uni-goettingen.de
+
+module load gcc/14.2.0 openmpi/5.0.6 bowtie samtools perl/5.40.0 r/4.5.2
+
+export PATH="$HOME/bin/CleaveLand4/GSTAr_v1-0:$PATH"
+
+while read degradome_file; do
+  perl ~/bin/CleaveLand4/CleaveLand4_v1.pl \
+  -g rRF_21nt_TraPR_cDNA_mapped/concatenated_results_rRF_21nt_TraPR_cDNA_mapped.txt \
+  -d $degradome_file \
+  -c 2 \
+  -p 0.05 \
+  -o rRF_21nt_TraPR_cDNA_mapped/degradome_plots_rRF_21nt_${degradome_file%%.*} -t > \
+  rRF_21nt_TraPR_cDNA_mapped/results_rRF_21nt_${degradome_file%%.*}.txt
+done < list_degradome_files_wo_B73xMo17.txt
+```
+
+### Import in R
+
+Get a list of files
+
+``` r
+"data/degradome/cleaveland_output/rRF_21nt_TraPR_cDNA_mapped/"
+
+list_files <- c("results_rRF_21nt_B73.txt",
+                "results_rRF_21nt_Mo17.txt",
+                "results_rRF_21nt_B73xMo17.txt",
+                "results_rRF_21nt_b131.txt",
+                "results_rRF_21nt_b131xB73.txt")
+
+list_cleaveland <- list()
+
+for (i in 1:length(list_files)){
+  list_cleaveland[[list_files[[i]]]] <- format_cleaveland_output(paste("data/degradome/cleaveland_output/rRF_21nt_TraPR_cDNA_mapped/",list_files[[i]],sep=""))
+}
+
+names(list_cleaveland) <- c("B73","Mo17","B73xMo17","b131","b131xB73")
+
+
+# Filter for MFEratio > 0.8
+list_cleaveland_MFE80 <- lapply(list_cleaveland, \(df) {
+  df |> filter(MFEratio > 0.8)
+})
+```
+
+### Overlap
+
+``` r
+# Check overlap geneID
+list_geneID <- lapply(list_cleaveland_MFE80, function(x) unique(x$geneID))
+
+venn_obj <- venn.diagram(
+  x = list_geneID,
+  filename = NULL,
+  fill = c("#3a86d4", "#f4a259", "#5fad56", "#d6584f","red"),
+  alpha = 0.5, lty = "blank",
+  cex = 0.9,
+  cat.cex = 0.9, cat.fontface = "bold"
+)
+
+grid.newpage()
+grid.draw(venn_obj)
+```
+
+![](images/venn_target_rRF_21nt_cDNA_mapped.png)
+
+``` r
+total=39091
+
+res <- supertest(list_geneID, n=total)
+
+plot(res, Layout="landscape", degree=2:5, sort.by="size", margin=c(0.5,5,1,2))
+```
+
+![](images/upSet_target_rRF_21nt_cDNA_mapped.png)
+
+Find out the genes commonly targeted in the hybrids
+
+### GO analysis
+
+``` r
+# 19 overlapping genes between B73xMo17 and b131xB73
+
+overlap_cross <- intersect(list_geneID$B73xMo17, list_geneID$b131xB73)
+
+lp <- perform_GO(overlap_cross)
+
+lp[[1]]
+lp[[2]]
+lp[[3]]
+```
+
+``` r
+# 9 genes found in all
+intersect_all <- Reduce(intersect, list_geneID)
+
+lp <- perform_GO(intersect_all)
+
+lp[[1]]
+lp[[2]]
+lp[[3]]
+```
 
 1.  
 
