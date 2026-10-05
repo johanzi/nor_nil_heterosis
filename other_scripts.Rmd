@@ -628,3 +628,5003 @@ seq_28S 3305    A       G       1/1     1/1     1/1     1/1     1/1     1/1     
 
 ```
 
+
+
+
+
+
+#### 45S + R1-R9
+
+Map with 2 mismatches allowed (default bowtie: -n 2)
+
+```{bash, eval=FALSE}
+
+#!/bin/bash
+#
+#SBATCH --job-name=bowtie_mapping
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=10
+#SBATCH --mem=16000
+#SBATCH --output=log/slurm.%j.%A.%a.out
+#SBATCH --error=log/slurm.%j.%A.%a.err
+#SBATCH --partition=scc-cpu
+#SBATCH --time=04:00:00
+#SBATCH --mail-type=END
+#SBATCH --mail-user=johan.zicola@uni-goettingen.de
+#SBATCH --array=1-12
+
+module load gcc bowtie samtools
+
+input_file=$(sed -n ${SLURM_ARRAY_TASK_ID}p list_samples.txt)
+
+bowtie -p 8 -S -x 45S_locus \
+-q trimmed_fastq/${input_file}.fq.gz | \
+samtools view -F 4 -b |  samtools sort -o mapped_reads/${input_file}.bam - 
+
+samtools index mapped_reads/${input_file}.bam
+
+```
+
+Number of reads mapped in each sample
+
+```{bash, eval=FALSE}
+
+for i in *bam; do 
+  nb_reads=$(samtools flagstats $i | grep "in total" | cut -d' ' -f1)
+  echo -e "$i\t$nb_reads"
+done | sort -k2n
+
+B73xMo17.bam    7419756
+B73xb172.bam    9941871
+Mo17.bam        10400797
+B73xb015.bam    10938266
+b172.bam        11734433
+m047xMo17.bam   11967380
+b131xB73.bam    13913869
+b131.bam        16107874
+B73.bam 17562338
+b172xB73.bam    18097177
+b015.bam        19008769
+m047.bam        26394865
+
+```
+
+From 7,419,756 to 26,394,865 reads mapping to the 45S locus + R1-R9 region.
+
+
+
+
+Position 6656 on this map
+
+```{bash, eval=FALSE}
+module load bcftools
+
+for i in mapped_reads/*bam; do
+  call=$(bcftools mpileup \
+      -d 30000000 \
+      -f 45S_locus.fa \
+      -r 45S_locus:6656-6656 \
+      -a FORMAT/DP,FORMAT/AD \
+      $i \
+      -Ou |
+  bcftools query -f '%CHROM\t%POS\t%REF\t%ALT[\t%DP\t%AD]\n')
+  name=$(basename "$i" | cut -d. -f1)
+  echo -e "$name\t$call" >> call_6656.txt
+done
+
+B73     45S_locus       6656    A       T,C,G   47845   1016,46414,352,63
+B73xMo17        45S_locus       6656    A       T,C,G   15425   5636,9678,92,19
+B73xb015        45S_locus       6656    A       T,C,G   26258   10246,15812,156,44
+B73xb172        45S_locus       6656    A       T,C,G   22248   9491,12609,118,30
+Mo17    45S_locus       6656    A       T,G,C   20240   19658,522,43,17
+b015    45S_locus       6656    A       T,G,C   39050   38672,239,120,19
+b131    45S_locus       6656    A       T,G,C   29358   28731,522,84,21
+b131xB73        45S_locus       6656    A       T,C,G   25517   15083,10274,106,54
+b172    45S_locus       6656    A       T,G,C   19780   18954,753,52,21
+b172xB73        45S_locus       6656    A       T,C,G   38668   14225,24166,221,56
+m047    45S_locus       6656    A       T,C,G   61650   719,60433,458,40
+m047xMo17       45S_locus       6656    A       T,C,G   28506   11259,17024,161,62
+
+
+```
+
+| sample    | DP     | A      | T      | %A  | %T  |
+|-----------|--------|--------|--------|-----|-----|
+| B73       | 47,845 | 1,016  | 46,414 | 2%  | 98% |
+| B73xMo17  | 15,425 | 5,636  | 9,678  | 37% | 63% |
+| B73xb015  | 26,258 | 10,246 | 15,812 | 39% | 61% |
+| B73xb172  | 22,248 | 9,491  | 12,609 | 43% | 57% |
+| Mo17      | 20,240 | 19,658 | 522    | 97% | 3%  |
+| b015      | 39,050 | 38,672 | 239    | 99% | 1%  |
+| b131      | 29,358 | 28,731 | 522    | 98% | 2%  |
+| b131xB73  | 25,517 | 15,083 | 10,274 | 59% | 41% |
+| b172      | 19,780 | 18,954 | 753    | 96% | 4%  |
+| b172xB73  | 38,668 | 14,225 | 24,166 | 37% | 63% |
+| m047      | 61,650 | 719    | 60,433 | 1%  | 99% |
+| m047xMo17 | 28,506 | 11,259 | 17,024 | 40% | 60% |
+
+
+
+
+### Variant calling
+
+```{bash, eval=FALSE}
+
+#!/bin/bash
+#
+#SBATCH --job-name=variant_calling
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=1
+#SBATCH --mem=4G
+#SBATCH --output=log/slurm.%j.%A.%a.out
+#SBATCH --error=log/slurm.%j.%A.%a.err
+#SBATCH --partition=scc-cpu
+#SBATCH --time=00:10:00
+#SBATCH --mail-type=END
+#SBATCH --mail-user=johan.zicola@uni-goettingen.de
+#SBATCH --array=1-12
+
+module load gcc bcftools
+
+input_file=$(sed -n ${SLURM_ARRAY_TASK_ID}p list_samples.txt)
+
+bcftools mpileup -d 26394865 -Ou -f 45S_locus.fa mapped_reads/${input_file}.bam  | \
+    bcftools call -mv -Oz -o variant_call/${input_file}.vcf.gz
+
+```
+
+Concatenate all vcf files
+
+```{bash, eval=FALSE}
+
+for i in *vcf.gz; do bcftools index $i; done
+
+\ls -1 *gz > file_list.txt
+
+bcftools merge --file-list file_list.txt -Oz -o merged_samples.vcf.gz
+
+# Rename samples 
+bcftools query -l merged_samples.vcf.gz > renames.txt
+sed -i 's/mapped_reads\///g' renames.txt
+sed -i 's/\.bam//g' renames.txt
+
+bcftools reheader -s renames.txt -o merged_samples.renamed.vcf.gz merged_samples.vcf.gz
+mv merged_samples.renamed.vcf.gz merged_samples.vcf.gz
+
+# Index
+bcftools index merged_samples.vcf.gz
+
+
+#bcftools view -r seq_28S:1814 merged_samples.vcf.gz > seq_28S_1814.vcf
+
+```
+
+
+Summarize 
+
+```{bash, eval=FALSE}
+zcat merged_samples.vcf.gz | python vcf_melt_py3.py  > merged_samples.vcf.melted.txt
+unix2dos merged_samples.vcf.melted.txt
+```
+
+Visualize the SNPs on IGV
+
+```{bash, eval=FALSE}
+
+# Create bed files with the features
+echo -e "45S_locus\t0\t1770\tR1_R9" >> annotation_45S_locus.bed
+echo -e "45S_locus\t2435\t4246\t18S" >> annotation_45S_locus.bed
+echo -e "45S_locus\t4465\t4621\t5_8S" >> annotation_45S_locus.bed
+echo -e "45S_locus\t4842\t8225\t28S" >> annotation_45S_locus.bed
+
+```
+
+
+Test
+
+```{bash, eval=FALSE}
+
+
+# Initial script
+
+bcftools mpileup -d 26394865 -Ou -f 45S_locus.fa mapped_reads/b172xB73.bam  | \
+    bcftools call -mv -Oz -o variant_call/b172xB73.vcf.gz
+
+bcftools index b172xB73.vcf.g
+
+bcftools view -H -r 45S_locus:6656 variant_call/b172xB73.vcf.gz
+45S_locus       6656    .       A       T       14.6957 .       DP=38668;VDB=0.0180389;SGB=-0.693147;RPBZ=-6.0042;MQBZ=0;MQSBZ=0;BQBZ=-112.49;SCBZ=0;MQ0F=0;AC=2;AN=2;DP4=14213,12,24442,1;MQ=20      GT:PL   1/1:42,3,0
+
+
+# Append AD and DP as annotation (250 reads a default for calling)
+bcftools mpileup \
+    -f 45S_locus.fa \
+    -a FORMAT/AD,FORMAT/DP \
+    -Ou mapped_reads/b172xB73.bam | \
+bcftools call -mv -Oz -o b172xB73.vcf.gz
+
+bcftools index b172xB73.vcf.g
+
+bcftools view -H -r 45S_locus:6656 b172xB73.vcf.gz
+45S_locus       6656    .       A       T       14.4264 .       DP=244;VDB=1;SGB=-0.693147;RPBZ=2.94328;MQBZ=0;BQBZ=-4.64092;SCBZ=0;MQ0F=0;AC=2;AN=2;DP4=86,0,158,0;MQ=20       GT:PL:DP:AD  1/1:42,6,0:244:86,156
+
+# 86 reads support A and 156 support T
+
+# Increase depth  
+bcftools mpileup \
+    -f 45S_locus.fa \
+    -d 30000000 \
+    -a FORMAT/AD,FORMAT/DP \
+    -Ou mapped_reads/b172xB73.bam | \
+bcftools call -mv -Oz -o b172xB73.vcf.gz
+
+bcftools index b172xB73.vcf.g
+
+bcftools view -H -r 45S_locus:6656 b172xB73.vcf.gz
+45S_locus       6656    .       A       T       14.6957 .       DP=38668;VDB=0.0180389;SGB=-0.693147;RPBZ=-6.0042;MQBZ=0;MQSBZ=0;BQBZ=-112.49;SCBZ=0;MQ0F=0;AC=2;AN=2;DP4=14213,12,24442,1;MQ=20      GT:PL:DP:AD     1/1:42,3,0:38668:14225,24166
+
+# 14225 reads support A and 24166 support T
+```
+
+The DP and AD field was added at the end
+
+
+```{bash, eval=FALSE}
+
+bcftools mpileup \
+    -f 45S_locus.fa \
+    -r 45S_locus:6656-6656 \
+    -a FORMAT/DP,FORMAT/AD \
+    mapped_reads/b172xB73.bam \
+    -Ou |
+bcftools query -f '%CHROM\t%POS\t%REF\t%ALT[\t%DP\t%AD]\n'
+45S_locus       6656    A       T,C,G   287     32,247,7,1
+
+
+bcftools mpileup \
+    -f 45S_locus.fa \
+    -r 45S_locus:6656-6656 \
+    mapped_reads/b172xB73.bam \
+    -Ou |
+bcftools query -f '%CHROM\t%POS\t%REF\t%ALT\t%DP4\n'
+Error: no such tag defined in the VCF header: INFO/DP4
+
+
+bcftools mpileup \
+    -f 45S_locus.fa \
+    -r 45S_locus:6656-6656 \
+    -a FORMAT/DP,FORMAT/AD \
+    -d 30000000 \
+    mapped_reads/b172xB73.bam \
+    -Ou |
+bcftools query -f '%CHROM\t%POS\t%REF\t%ALT[\t%DP\t%AD]\n'
+45S_locus       6656    A       T,C,G   38668   14225,24166,221,56
+
+```
+
+
+
+### Concatenate 3 replicates
+
+```{bash, eval=FALSE}
+/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/45S_locus
+
+module load gcc bowtie samtools bcftools
+
+find /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/sRNA_data/trimmed_fastq/ \
+-name "*gz" -exec basename {} \; | cut -d_ -f1 | sort | uniq > list_samples.txt
+
+path_fastq="/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/sRNA_data/trimmed_fastq"
+
+# Concatenate the 3 biological rep
+while read i; do
+  cat ${path_fastq}/${i}_rep*.fq.gz > trimmed_fastq/${i}.fq.gz
+done < list_samples.txt
+
+seqkit stats *gz
+
+processed files:  12 / 12 [======================================] ETA: 0s. done
+file             format  type    num_seqs        sum_len  min_len  avg_len  max_len
+B73.fq.gz        FASTQ   DNA   53,978,924  1,442,720,291       17     26.7       47
+B73xMo17.fq.gz   FASTQ   DNA   28,438,732    742,237,473       17     26.1       47
+B73xb015.fq.gz   FASTQ   DNA   27,691,356    738,214,027       17     26.7       47
+B73xb172.fq.gz   FASTQ   DNA   31,444,529    820,160,339       17     26.1       47
+Mo17.fq.gz       FASTQ   DNA   33,557,831    873,437,256       17       26       47
+b015.fq.gz       FASTQ   DNA   35,903,308    968,289,684       17       27       47
+b131.fq.gz       FASTQ   DNA   40,269,308  1,072,922,379       17     26.6       47
+b131xB73.fq.gz   FASTQ   DNA   45,321,765  1,191,371,091       17     26.3       47
+b172.fq.gz       FASTQ   DNA   40,699,325  1,050,490,061       17     25.8       47
+b172xB73.fq.gz   FASTQ   DNA   53,575,577  1,426,894,800       17     26.6       47
+m047.fq.gz       FASTQ   DNA   70,265,189  1,854,823,459       17     26.4       47
+m047xMo17.fq.gz  FASTQ   DNA   35,988,455    910,574,383       17     25.3       47
+
+```
+
+
+### Mapping
+
+```{bash, eval=FALSE}
+
+#!/bin/bash
+#
+#SBATCH --job-name=bowtie_mapping
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=10
+#SBATCH --mem=16000
+#SBATCH --output=log/slurm.%j.%A.%a.out
+#SBATCH --error=log/slurm.%j.%A.%a.err
+#SBATCH --partition=scc-cpu
+#SBATCH --time=04:00:00
+#SBATCH --mail-type=END
+#SBATCH --mail-user=johan.zicola@uni-goettingen.de
+#SBATCH --array=1-12
+
+module load gcc bowtie samtools
+
+input_file=$(sed -n ${SLURM_ARRAY_TASK_ID}p list_samples.txt)
+
+bowtie -p 8 -S -x seq_28S_B73 \
+-q trimmed_fastq/${input_file}.fq.gz | \
+samtools view -F 4 -b |  samtools sort -o mapped_reads_28S/${input_file}.bam - 
+
+samtools index mapped_reads_28S/${input_file}.bam
+
+```
+
+```{bash, eval=FALSE}
+
+for i in *bam; do 
+  nb_reads=$(samtools flagstats $i | grep "in total" | cut -d' ' -f1)
+  echo -e "$i\t$nb_reads"
+done | sort -k2n
+
+B73xMo17.bam    3680541
+B73xb172.bam    5041709
+Mo17.bam        5215493
+B73xb015.bam    5719473
+m047xMo17.bam   5740124
+b172.bam        6222347
+b131xB73.bam    6880423
+B73.bam 8716887
+b131.bam        8953993
+b172xB73.bam    9145271
+b015.bam        10949993
+m047.bam        13496244
+
+```
+
+Max read number of 14M.
+
+### 28S A/T polymorphism
+
+```{bash, eval=FALSE}
+for i in mapped_reads_28S/*bam; do
+  call=$(bcftools mpileup \
+      -d 14000000 \
+      -f seq_28S_B73.fa \
+      -r seq_28S:1814-1814 \
+      -a FORMAT/DP,FORMAT/AD \
+      $i \
+      -Ou |
+  bcftools query -f '%CHROM\t%POS\t%REF\t%ALT[\t%DP\t%AD]\n')
+  name=$(basename "$i" | cut -d. -f1)
+  echo -e "$name\t$call" >> call_1814.txt
+done
+
+B73     seq_28S 1814    A       T,C,G   47845   1016,46414,352,63
+B73xMo17        seq_28S 1814    A       T,C,G   15425   5636,9678,92,19
+B73xb015        seq_28S 1814    A       T,C,G   26258   10246,15812,156,44
+B73xb172        seq_28S 1814    A       T,C,G   22248   9491,12609,118,30
+Mo17    seq_28S 1814    A       T,G,C   20240   19658,522,43,17
+b015    seq_28S 1814    A       T,G,C   39050   38672,239,120,19
+b131    seq_28S 1814    A       T,G,C   29358   28731,522,84,21
+b131xB73        seq_28S 1814    A       T,C,G   25517   15083,10274,106,54
+b172    seq_28S 1814    A       T,G,C   19780   18954,753,52,21
+b172xB73        seq_28S 1814    A       T,C,G   38668   14225,24166,221,56
+m047    seq_28S 1814    A       T,C,G   61650   719,60433,458,40
+m047xMo17       seq_28S 1814    A       T,C,G   28506   11259,17024,161,62
+
+
+```
+
+
+| sample    | DP     | A      | T      | %A  | %T  |
+|-----------|--------|--------|--------|-----|-----|
+| B73       | 47,845 | 1,016  | 46,414 | 2%  | 98% |
+| B73xMo17  | 15,425 | 5,636  | 9,678  | 37% | 63% |
+| B73xb015  | 26,258 | 10,246 | 15,812 | 39% | 61% |
+| B73xb172  | 22,248 | 9,491  | 12,609 | 43% | 57% |
+| Mo17      | 20,240 | 19,658 | 522    | 97% | 3%  |
+| b015      | 39,050 | 38,672 | 239    | 99% | 1%  |
+| b131      | 29,358 | 28,731 | 522    | 98% | 2%  |
+| b131xB73  | 25,517 | 15,083 | 10,274 | 59% | 41% |
+| b172      | 19,780 | 18,954 | 753    | 96% | 4%  |
+| b172xB73  | 38,668 | 14,225 | 24,166 | 37% | 63% |
+| m047      | 61,650 | 719    | 60,433 | 1%  | 99% |
+| m047xMo17 | 28,506 | 11,259 | 17,024 | 40% | 60% |
+
+
+
+
+
+# PCA sRNAs
+
+## B73, Mo17, B73xMo17
+
+```{r}
+
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromMatrix(cts,
+                  colData = coldata,
+                  design = ~ NOR)
+
+
+selection <- coldata %>% filter(genotype %in% c("B73","Mo17","B73xMo17")) %>% pull(sample)
+
+dds <- dds[, colnames(dds) %in% selection]
+
+# Variance stabilizing transformation
+vsd <- vst(dds, blind=TRUE)
+
+# Create PCA
+pcaData <- plotPCA(vsd, intgroup=c("sample", "NOR"), returnData=TRUE)
+
+# Get percentage variation
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+
+col <- c("#1b9e77","#d95f02")
+
+ggplot(pcaData, aes(PC1, PC2, color = NOR, label = sample)) +
+  xlab(paste0("PC1: ", percentVar[1], "% variance")) +
+  ylab(paste0("PC2: ", percentVar[2], "% variance")) +
+  ggtitle("PCA gene expression") +
+  theme_bw() +
+  scale_color_manual(values=col) + 
+  geom_text(size = 3) +
+  theme(
+    axis.text.x = element_text(color = "black"),
+    axis.text.y = element_text(color = "black"),
+    axis.ticks = element_line(color = "black")
+  ) +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  scale_y_continuous(labels = scales::comma_format())
+
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/srnaseq/sig_DEG_B73_Mo17_B73xMo17.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+```
+
+
+![](images/PCA_sRNA_B73_Mo17_B73xMo17.png)
+
+
+
+## b015, B73, B73xb015
+
+```{r}
+
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromMatrix(cts,
+                  colData = coldata,
+                  design = ~ NOR)
+
+
+selection <- coldata %>% filter(genotype %in% c("b015","B73","B73xb015")) %>% pull(sample)
+
+dds <- dds[, colnames(dds) %in% selection]
+
+vsd <- vst(dds, blind=TRUE)
+
+# Create PCA
+pcaData <- plotPCA(vsd, intgroup=c("sample", "NOR"), returnData=TRUE)
+
+# Get percentage variation
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+
+col <- c("#1b9e77","#d95f02")
+
+ggplot(pcaData, aes(PC1, PC2, color = NOR, label = sample)) +
+  xlab(paste0("PC1: ", percentVar[1], "% variance")) +
+  ylab(paste0("PC2: ", percentVar[2], "% variance")) +
+  ggtitle("PCA gene expression") +
+  theme_bw() +
+  scale_color_manual(values=col) + 
+  geom_text(size = 3) +
+  theme(
+    axis.text.x = element_text(color = "black"),
+    axis.text.y = element_text(color = "black"),
+    axis.ticks = element_line(color = "black")
+  ) +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  scale_y_continuous(labels = scales::comma_format())
+
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+summary(res)
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/rnaseq/sig_DEG_B73_b015_B73xb015.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+
+```
+
+![](images/PCA_sRNA_B73_b015_B73xb015.png)
+
+
+## b131, B73, b131xB73
+
+```{r}
+
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromMatrix(cts,
+                  colData = coldata,
+                  design = ~ NOR)
+
+
+selection <- coldata %>% filter(genotype %in% c("b131","B73","b131xB73")) %>% pull(sample)
+
+dds <- dds[, colnames(dds) %in% selection]
+
+vsd <- vst(dds, blind=TRUE)
+
+# Create PCA
+pcaData <- plotPCA(vsd, intgroup=c("sample", "NOR"), returnData=TRUE)
+
+# Get percentage variation
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+
+col <- c("#1b9e77","#d95f02")
+
+ggplot(pcaData, aes(PC1, PC2, color = NOR, label = sample)) +
+  xlab(paste0("PC1: ", percentVar[1], "% variance")) +
+  ylab(paste0("PC2: ", percentVar[2], "% variance")) +
+  ggtitle("PCA gene expression") +
+  theme_bw() +
+  scale_color_manual(values=col) + 
+  geom_text(size = 3) +
+  theme(
+    axis.text.x = element_text(color = "black"),
+    axis.text.y = element_text(color = "black"),
+    axis.ticks = element_line(color = "black")
+  ) +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  scale_y_continuous(labels = scales::comma_format())
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/rnaseq/sig_DEG_b131_B73_b131xB73.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+
+```
+
+
+![](images/PCA_sRNA_b131_B73_b131xB73.png)
+
+
+## b172, B73, b172xB73
+
+```{r}
+
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromMatrix(cts,
+                  colData = coldata,
+                  design = ~ NOR)
+
+
+selection <- coldata %>% filter(genotype %in% c("b172","B73","b172xB73")) %>% pull(sample)
+
+dds <- dds[, colnames(dds) %in% selection]
+
+
+vsd <- vst(dds, blind=TRUE)
+
+# Create PCA
+pcaData <- plotPCA(vsd, intgroup=c("sample", "NOR"), returnData=TRUE)
+
+# Get percentage variation
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+
+col <- c("#1b9e77","#d95f02")
+
+ggplot(pcaData, aes(PC1, PC2, color = NOR, label = sample)) +
+  xlab(paste0("PC1: ", percentVar[1], "% variance")) +
+  ylab(paste0("PC2: ", percentVar[2], "% variance")) +
+  ggtitle("PCA gene expression") +
+  theme_bw() +
+  scale_color_manual(values=col) + 
+  geom_text(size = 3) +
+  theme(
+    axis.text.x = element_text(color = "black"),
+    axis.text.y = element_text(color = "black"),
+    axis.ticks = element_line(color = "black")
+  ) +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  scale_y_continuous(labels = scales::comma_format())
+
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/rnaseq/sig_DEG_b172_B73_b172xB73.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+```
+
+
+![](images/PCA_sRNA_b172_b172xB73_B73.png)
+
+## b172, B73, B73xb172
+
+```{r}
+
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromMatrix(cts,
+                  colData = coldata,
+                  design = ~ NOR)
+
+
+selection <- coldata %>% filter(genotype %in% c("b172","B73","B73xb172")) %>% pull(sample)
+
+dds <- dds[, colnames(dds) %in% selection]
+
+
+vsd <- vst(dds, blind=TRUE)
+
+# Create PCA
+pcaData <- plotPCA(vsd, intgroup=c("sample", "NOR"), returnData=TRUE)
+
+# Get percentage variation
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+
+col <- c("#1b9e77","#d95f02")
+
+ggplot(pcaData, aes(PC1, PC2, color = NOR, label = sample)) +
+  xlab(paste0("PC1: ", percentVar[1], "% variance")) +
+  ylab(paste0("PC2: ", percentVar[2], "% variance")) +
+  ggtitle("PCA gene expression") +
+  theme_bw() +
+  scale_color_manual(values=col) + 
+  geom_text(size = 3) +
+  theme(
+    axis.text.x = element_text(color = "black"),
+    axis.text.y = element_text(color = "black"),
+    axis.ticks = element_line(color = "black")
+  ) +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  scale_y_continuous(labels = scales::comma_format())
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/rnaseq/sig_DEG_b172_B73_B73xb172.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+```
+
+![](images/PCA_sRNA_B73_B73xb172_b172.png)
+
+
+## b172, B73, B73xb172, b172xB73
+
+```{r}
+
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromMatrix(cts,
+                  colData = coldata,
+                  design = ~ NOR)
+
+
+selection <- coldata %>% filter(genotype %in% c("b172","B73","B73xb172","b172xB73")) %>% pull(sample)
+
+dds <- dds[, colnames(dds) %in% selection]
+
+
+vsd <- vst(dds, blind=TRUE)
+
+# Create PCA
+pcaData <- plotPCA(vsd, intgroup=c("sample", "NOR"), returnData=TRUE)
+
+# Get percentage variation
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+
+col <- c("#1b9e77","#d95f02")
+
+ggplot(pcaData, aes(PC1, PC2, color = NOR, label = sample)) +
+  xlab(paste0("PC1: ", percentVar[1], "% variance")) +
+  ylab(paste0("PC2: ", percentVar[2], "% variance")) +
+  ggtitle("PCA gene expression") +
+  theme_bw() +
+  scale_color_manual(values=col) + 
+  geom_text(size = 3) +
+  theme(
+    axis.text.x = element_text(color = "black"),
+    axis.text.y = element_text(color = "black"),
+    axis.ticks = element_line(color = "black")
+  ) +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  scale_y_continuous(labels = scales::comma_format())
+
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/rnaseq/sig_DEG_b172_B73_B73xb172_b172xB73.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+```
+
+
+![](images/PCA_sRNA_b172_B73_B73xb172_b172xB73.png)
+
+## Mo17, m047, m047xMo17
+
+
+```{r}
+
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromMatrix(cts,
+                  colData = coldata,
+                  design = ~ NOR)
+
+selection <- coldata %>% filter(genotype %in% c("Mo17","m047","m047xMo17")) %>% pull(sample)
+
+dds <- dds[, colnames(dds) %in% selection]
+
+
+vsd <- vst(dds, blind=TRUE)
+
+# Create PCA
+pcaData <- plotPCA(vsd, intgroup=c("sample", "NOR"), returnData=TRUE)
+
+# Get percentage variation
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+
+
+col <- c("#1b9e77","#d95f02")
+
+ggplot(pcaData, aes(PC1, PC2, color = NOR, label = sample)) +
+  xlab(paste0("PC1: ", percentVar[1], "% variance")) +
+  ylab(paste0("PC2: ", percentVar[2], "% variance")) +
+  ggtitle("PCA gene expression") +
+  theme_bw() +
+  scale_color_manual(values=col) + 
+  geom_text(size = 3) +
+  theme(
+    axis.text.x = element_text(color = "black"),
+    axis.text.y = element_text(color = "black"),
+    axis.ticks = element_line(color = "black")
+  ) +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  scale_y_continuous(labels = scales::comma_format())
+
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/rnaseq/sig_DEG_Mo17_m047_m047xMo17.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+```
+
+
+![](images/PCA_sRNA_Mo17_m047_m047xMo17.png)
+
+
+
+
+# A/T Mo17/B73 rRNA expression 45S locus
+
+Call variation at the 45S loci (integrate R1-R9 to 45S). Use one copy to avoid multiple mapping => chr6:22379998..22388222 (- strand)
+
+```{bash, eval=FALSE}
+module load gcc bowtie samtools bcftools
+
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/rnaseq_call
+
+seqkit stats 45S_locus.fa
+file          format  type  num_seqs  sum_len  min_len  avg_len  max_len
+45S_locus.fa  FASTA   DNA          1    8,225    8,225    8,225    8,225
+
+samtools faidx 45S_locus.fa
+
+# Build index
+bowtie-build -f 45S_locus.fa 45S_locus
+
+```
+
+
+# RNA-seq A/T call
+
+#### Concatenate 3 replicates
+
+```{bash, eval=FALSE}
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/28S_B73
+
+module load gcc bowtie samtools bcftools apptainer
+
+path_fastq="/mnt/ceph-hdd/projects/scc_uanp_scholten/data/ngs_data/BGI_data/F22FTSEUHT1495_LIBfbksR_mRNA_sRNA_degradome_johan_doga/F22FTSEUHT1495_LIBfbksR_PE100/raw_data"
+
+# Concatenate the 3 biological rep
+while read i; do
+  find $path_fastq/${i}_* -name "*1.fq.gz" | xargs cat > fastq_files/${i}_1.fq.gz &
+  find $path_fastq/${i}_* -name "*2.fq.gz" | xargs cat > fastq_files/${i}_2.fq.gz &
+done < list_samples.txt
+
+```
+
+#### Trim data
+
+```{bash, eval=FALSE}
+#!/bin/bash
+#
+#SBATCH --job-name=trimming_cutadapt
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=16000
+#SBATCH --output=log/slurm.%j.%A.%a.out
+#SBATCH --error=log/slurm.%j.%A.%a.err
+#SBATCH --partition=scc-cpu
+#SBATCH --time=04:00:00
+#SBATCH --mail-type=END
+#SBATCH --mail-user=johan.zicola@uni-goettingen.de
+#SBATCH --array=1-12
+
+module load apptainer/1.3.4
+
+app_shortcut="apptainer run --bind /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/28S_B73 /sw/container/bioinformatics/cutadapt-5.0.sif"
+
+input_file=$(sed -n ${SLURM_ARRAY_TASK_ID}p list_samples.txt)
+
+$app_shortcut cutadapt \
+  -j 8 \
+  -a AGATCGGAAGAGCACACGTCTGAACTCCAGTCA \
+  -A AGATCGGAAGAGCGTCGTGTAGGGAAAGAGTGT \
+  -q 20,20 \
+  --minimum-length 20 \
+  -o trimmed_fastq/${input_file}_1.trimmed.fq.gz \
+  -p trimmed_fastq/${input_file}_2.trimmed.fq.gz \
+  fastq_files/${input_file}_1.fq.gz \
+  fastq_files/${input_file}_2.fq.gz
+
+```
+
+#### Mapping
+
+Map with 2 mismatches allowed (default bowtie: -n 2)
+
+```{bash, eval=FALSE}
+
+#!/bin/bash
+#
+#SBATCH --job-name=bowtie_mapping
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=10
+#SBATCH --mem=16000
+#SBATCH --output=log/slurm.%j.%A.%a.out
+#SBATCH --error=log/slurm.%j.%A.%a.err
+#SBATCH --partition=scc-cpu
+#SBATCH --time=04:00:00
+#SBATCH --mail-type=END
+#SBATCH --mail-user=johan.zicola@uni-goettingen.de
+#SBATCH --array=1-12
+
+module load gcc bowtie samtools
+
+input_file=$(sed -n ${SLURM_ARRAY_TASK_ID}p list_samples.txt)
+
+bowtie -p 8 -S -x seq_28S_B73 \
+-1 trimmed_fastq/${input_file}_1.trimmed.fq.gz -2 trimmed_fastq/${input_file}_2.trimmed.fq.gz | \
+samtools view -F 4 -b |  samtools sort -o mapped_reads/${input_file}.bam - 
+
+samtools index mapped_reads/${input_file}.bam
+
+```
+
+Number of reads mapped in each sample
+
+```{bash, eval=FALSE}
+for i in *bam; do 
+  nb_reads=$(samtools flagstats $i | grep "in total" | cut -d' ' -f1)
+  echo -e "$i\t$nb_reads"
+done | sort -k2n
+
+B73xb015.bam    84088
+b131xB73.bam    91056
+b131.bam        102322
+b172xB73.bam    103028
+B73xMo17.bam    104048
+b172.bam        106120
+m047.bam        133088
+b015.bam        148228
+B73.bam 187938
+Mo17.bam        197594
+m047xMo17.bam   282162
+B73xb172.bam    298826
+
+```
+
+We have between 84088 and 298826 reads (R1+R2) mapping to the 28S per sample.
+
+#### 28S A/T polymorphism
+
+```{bash, eval=FALSE}
+
+module load bcftools
+
+for i in mapped_reads/*bam; do
+  call=$(bcftools mpileup \
+      -d 300000 \
+      -f seq_28S_B73.fa \
+      -r seq_28S:1814-1814 \
+      -a FORMAT/DP,FORMAT/AD \
+      $i \
+      -Ou |
+  bcftools query -f '%CHROM\t%POS\t%REF\t%ALT[\t%DP\t%AD]\n')
+  name=$(basename "$i" | cut -d. -f1)
+  echo -e "$name\t$call" >> call_1814.txt
+done
+
+B73     seq_28S 1814    A       T,G,C   6636    41,6589,2,4
+B73xMo17        seq_28S 1814    A       T,C,<*> 3715    1748,1963,4,0
+B73xb015        seq_28S 1814    A       T,C,<*> 3090    1560,1526,4,0
+B73xb172        seq_28S 1814    A       T,C,G   10990   5607,5365,12,6
+Mo17    seq_28S 1814    A       T,G,C   7565    7518,39,4,4
+b015    seq_28S 1814    A       T,C,G   5398    5370,18,7,3
+b131    seq_28S 1814    A       T,C,G   3857    3809,40,7,1
+b131xB73        seq_28S 1814    A       T,G,C   3407    1788,1611,5,3
+b172    seq_28S 1814    A       T,G,C   3909    3882,23,3,1
+b172xB73        seq_28S 1814    A       T,C,G   3684    1796,1880,6,2
+m047    seq_28S 1814    A       T,C,G   4792    77,4699,9,7
+m047xMo17       seq_28S 1814    A       T,C,G   10442   5329,5079,28,6
+
+
+```
+
+| sample    | DP    | A    | T    | %A   | %T  |
+|-----------|-------|------|------|------|-----|
+| B73       | 6636  | 41   | 6589 | 1%   | 99% |
+| B73xMo17  | 3715  | 1748 | 1963 | 47%  | 53% |
+| B73xb015  | 3090  | 1560 | 1526 | 51%  | 49% |
+| B73xb172  | 10990 | 5607 | 5365 | 51%  | 49% |
+| Mo17      | 7565  | 7518 | 39   | 99%  | 1%  |
+| b015      | 5398  | 5370 | 18   | 100% | 0%  |
+| b131      | 3857  | 3809 | 40   | 99%  | 1%  |
+| b131xB73  | 3407  | 1788 | 1611 | 53%  | 47% |
+| b172      | 3909  | 3882 | 23   | 99%  | 1%  |
+| b172xB73  | 3684  | 1796 | 1880 | 49%  | 51% |
+| m047      | 4792  | 77   | 4699 | 2%   | 98% |
+| m047xMo17 | 10442 | 5329 | 5079 | 51%  | 49% |
+
+These results confirm the NOR introgression with only A allele expressed in genotypes with Mo17 NOR (Mo17, b015, b131, and b172), only T allele expressed in genotypes with B73 NOR (B73, m047), and an additive expression levels of the two alleles in all crosses.
+
+
+#### Variant calling
+
+```{bash, eval=FALSE}
+
+#!/bin/bash
+#
+#SBATCH --job-name=variant_calling
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=1
+#SBATCH --mem=4G
+#SBATCH --output=log/slurm.%j.%A.%a.out
+#SBATCH --error=log/slurm.%j.%A.%a.err
+#SBATCH --partition=scc-cpu
+#SBATCH --time=00:10:00
+#SBATCH --mail-type=END
+#SBATCH --mail-user=johan.zicola@uni-goettingen.de
+#SBATCH --array=1-12
+
+module load gcc bcftools
+
+input_file=$(sed -n ${SLURM_ARRAY_TASK_ID}p list_samples.txt)
+
+bcftools mpileup -d 105000 -Ou -f seq_28S_B73.fa mapped_reads/${input_file}.bam  | \
+    bcftools call -mv -Oz -o variant_call/${input_file}.vcf.gz
+
+```
+
+Concatenate all vcf files
+
+```{bash, eval=FALSE}
+
+for i in *vcf.gz; do bcftools index $i; done
+
+\ls -1 *gz > file_list.txt
+
+bcftools merge --file-list file_list.txt -Oz -o merged_samples.vcf.gz
+
+# Rename samples 
+bcftools query -l merged_samples.vcf.gz > renames.txt
+sed -i 's/mapped_reads\///g' renames.txt
+sed -i 's/\.bam//g' renames.txt
+
+bcftools reheader -s renames.txt -o merged_samples.renamed.vcf.gz merged_samples.vcf.gz
+mv merged_samples.renamed.vcf.gz merged_samples.vcf.gz
+
+# Index
+bcftools index merged_samples.vcf.gz
+
+
+#bcftools view -r seq_28S:1814 merged_samples.vcf.gz > seq_28S_1814.vcf
+
+```
+
+##### pyvcf
+
+```{bash, eval=FALSE}
+which python
+/usr/local/bin/python
+
+python --version
+Python 3.6.8
+
+module load miniforge3/24.3.0-0
+
+which python
+/sw/rev/25.04/cascadelake_opx_rocky8/linux-rocky8-skylake_avx512/gcc-8.5.0/miniforge3-24.3.0-0-kdlupzm5jew4fgsaqohoky5vd6w7on7d/bin/python
+
+python --version
+Python 3.10.14
+
+pip install "setuptools<58" --upgrade
+pip uninstall pyvcf
+pip install pyvcf
+
+# The package was installed in /user/zicola/u14929/.local/lib/python3.10/site-packages
+
+```
+
+Note that the software is installed on Python 3.10.14. When I load miniforge3/24.3.0-0 that load another version of python (3.11.9), I cannot access `vcf` python package anymore.
+
+Modify script to get it compatible with python3 => vcf_melt_py3.py
+
+```{bash, eval=FALSE}
+
+>>> import sys
+>>> sys.path
+['', '/sw/rev/25.04/cascadelake_opx_rocky8/linux-rocky8-skylake_avx512/gcc-8.5.0/miniforge3-24.3.0-0-kdlupzm5jew4fgsaqohoky5vd6w7on7d/lib/python310.zip', '/sw/rev/25.04/cascadelake_opx_rocky8/linux-rocky8-skylake_avx512/gcc-8.5.0/miniforge3-24.3.0-0-kdlupzm5jew4fgsaqohoky5vd6w7on7d/lib/python3.10', '/sw/rev/25.04/cascadelake_opx_rocky8/linux-rocky8-skylake_avx512/gcc-8.5.0/miniforge3-24.3.0-0-kdlupzm5jew4fgsaqohoky5vd6w7on7d/lib/python3.10/lib-dynload', '/user/zicola/u14929/.local/lib/python3.10/site-packages', '/sw/rev/25.04/cascadelake_opx_rocky8/linux-rocky8-skylake_avx512/gcc-8.5.0/miniforge3-24.3.0-0-kdlupzm5jew4fgsaqohoky5vd6w7on7d/lib/python3.10/site-packages']
+
+```
+
+
+```{python, eval=FALSE}
+
+""" Melt a VCF file into a tab delimited set of calls, one per line
+
+VCF files have all the calls from different samples on one line.  This
+script reads vcf on stdin and writes all calls to stdout in tab delimited
+format with one call in one sample per line.  This makes it easy to find
+a given sample's genotype with, say, grep.
+"""
+
+import sys
+import csv
+import vcf
+
+out = csv.writer(sys.stdout, delimiter='\t')
+if len(sys.argv) > 1:
+    inp = open(sys.argv[1])
+else:
+    inp = sys.stdin
+reader = vcf.VCFReader(inp)
+
+formats = list(reader.formats.keys())
+infos = reader.infos.keys()
+
+header = ["SAMPLE"] + list(formats) + ['FILTER', 'CHROM', 'POS', 'REF', 'ALT', 'ID'] \
+        + ['info.' + x for x in infos]
+
+out.writerow(header)
+
+def flatten(x):
+    if type(x) == type([]):
+        x = ','.join(map(str, x))
+    return x
+
+for record in reader:
+    info_row = [flatten(record.INFO.get(x, None)) for x in infos]
+    fixed = [record.CHROM, record.POS, record.REF, record.ALT, record.ID]
+
+    for sample in record.samples:
+        row = [sample.sample]
+        # Format fields not present will simply end up "blank"
+        # in the output
+        row += [flatten(getattr(sample.data, x, None)) for x in formats]
+        row += [record.FILTER or '.']
+        row += fixed
+        row += info_row
+        out.writerow(row)
+
+```
+
+```{bash, eval=FALSE}
+zcat merged_samples.vcf.gz | python vcf_melt_py3.py  > merged_samples.vcf.melted.txt
+unix2dos merged_samples.vcf.melted.txt
+```
+
+Import merged_samples.vcf.melted.txt in Excel => Transform data, keep col PL and Info.DP4 as text (otherwise, commas are gone)
+
+
+# RegionA read count
+
+
+
+```{r}
+m_dds <- counts(dds, normalized=TRUE)
+
+# Remove genes with less than 5 read counts
+# 36 retained
+#m_dds_filtered <- m_dds[rowSums(m_dds) > 5,]
+
+# Average for each sample
+m_dds_filtered_avr <- sapply(seq(1, ncol(m_dds), 3), function(j) rowMeans(m_dds[, j+(0:2)])) 
+df_dds_filtered_avr <- as.data.frame(m_dds_filtered_avr)
+
+colnames(df_dds_filtered_avr) <- c(unique(coldata$genotype))
+
+df_dds_filtered_avr <- df_dds_filtered_avr %>% rownames_to_column("gene")
+
+long_df_dds_filtered_avr <- df_dds_filtered_avr %>% gather(sample, gene, b015:Mo17)
+
+long_df_dds_filtered_avr$sample <- factor(long_df_dds_filtered_avr$sample, levels = c("B73", "Mo17", "b015", "b131", "b172", "m047", "B73xMo17", "B73xb015", "b131xB73", "B73xb172", "b172xB73", "m047xMo17"), ordered = T)
+
+  long_df_dds_filtered_avr %>%
+    ggplot(aes(x = sample, y = gene)) +
+    geom_boxplot(fill = "white", outlier.colour = NA) +
+    geom_point(size = 2) +
+    theme_bw() +
+    ggtitle("Normalized read count genes RegionA") +
+    theme(plot.title = element_text(hjust = 0.5)) +
+    ylab("Normalized read count") +
+    xlab("Genotype") +
+    theme(axis.text.x = element_text(angle = 90, hjust = 1))
+
+```
+
+
+```{r}
+
+list_genes_regionA <- readRDS("data/annotations/list_genes_regionA.Rds")
+
+
+plot_gene(list_genes_regionA[[34]])
+
+
+Zm00001eb286210 
+
+plot_gene("Zm00001eb286210")
+```
+
+
+
+# GO analysis
+
+## GO Top 5% non-additive genes NILs without b015
+
+```{r}
+
+gene_ID <- read.delim("data/venn_overlap_top5_all.txt", header=F)
+# 1077
+
+list_ego_results <- ego_analysis(gene_ID$V1)
+
+lapply(list_ego_results, function(x) sum(x@result$p.adjust < 0.05))
+
+#$ego_BP
+#[1] 305
+
+#$ego_CC
+#[1] 45
+
+#$ego_MF
+#[1] 40
+
+df_ego_analysis <- enrichResult2dataframe(list_ego_results)
+
+df_ego_analysis_significant <- df_ego_analysis %>% dplyr::filter(p.adjust < 0.05)
+
+write_delim(df_ego_analysis_significant, 
+            "data/df_ego_analysis_significant_1077_NA_genes.txt", delim="\t")
+
+df_ego_analysis_significant <- read.delim("data/df_ego_analysis_significant_1077_NA_genes.txt", header=T)
+
+
+
+
+```
+
+
+## GO Top 5% non-additive genes all B73 NILs (incl. b015)
+
+```{r}
+
+gene_ID <- read.delim("data/venn_overlap_top5_all_B73_like.txt", header=F)
+# 683
+
+list_ego_results <- ego_analysis(gene_ID$V1)
+
+lapply(list_ego_results, function(x) sum(x@result$p.adjust < 0.05))
+
+#$ego_BP
+#[1] 176
+
+#$ego_CC
+#[1] 34
+
+#$ego_MF
+#[1] 28
+
+df_ego_analysis <- enrichResult2dataframe(list_ego_results)
+
+df_ego_analysis_significant <- df_ego_analysis %>% dplyr::filter(p.adjust < 0.05)
+
+write_delim(df_ego_analysis_significant, 
+            "data/df_ego_analysis_significant_683_NA_genes.txt", delim="\t")
+
+df_ego_analysis_significant <- read.delim("data/df_ego_analysis_significant_683_NA_genes.txt", header=T)
+
+# Select only GO term ID and adjusted pvalue
+df_ego_analysis_significant_revigo <- df_ego_analysis_significant %>% dplyr::select(ID, p.adjust)
+
+# Export the new dataframe into a text file
+write_delim(df_ego_analysis_significant_revigo, "data/df_ego_analysis_significant_revigo.txt", delim="\t", col_names = F)
+
+df_ego_analysis_significant %>% filter(ontology=="BP") %>% arrange(qvalue) %>% 
+  head(10) %>% 
+  mutate(Description = fct_reorder(Description, FoldEnrich)) %>%
+  ggplot(aes(x=FoldEnrich, y=Description, color=-log10(qvalue))) +
+  geom_point(aes(size = Count))  + xlab("Fold enrichment") + 
+  ylab("GO term") + 
+  ggtitle("BP GO enrichment 683 genes") +
+  theme_bw() +
+  theme(axis.text.x = element_text(color="black"),
+        axis.text.y = element_text(color="black"),
+        axis.ticks = element_line(color = "black")) +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  scale_size_area(max_size = 10) +
+  scale_color_viridis()
+
+
+df_ego_analysis_significant %>% filter(ontology=="BP") %>% arrange(qvalue) %>% 
+  head(8) %>% 
+  mutate(Description = fct_reorder(Description, FoldEnrich)) %>%
+  ggplot(aes(x=FoldEnrich, y=Description, color=-log10(qvalue))) +
+  geom_point(aes(size = Count))  + xlab("Fold enrichment") + 
+  ylab("GO term") + 
+  ggtitle("BP GO enrichment 683 genes") +
+  theme_bw() +
+  theme(axis.text.x = element_text(color="black"),
+        axis.text.y = element_text(color="black"),
+        axis.ticks = element_line(color = "black")) +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  scale_size_area(max_size = 10) +
+  scale_color_viridis()
+
+df_ego_analysis_significant %>% filter(ontology=="MF") %>% arrange(qvalue) %>% 
+  head(10) %>% 
+  mutate(Description = fct_reorder(Description, FoldEnrich)) %>%
+  ggplot(aes(x=FoldEnrich, y=Description, color=-log10(qvalue))) +
+  geom_point(aes(size = Count))  + xlab("Fold enrichment") + 
+  ylab("GO term") + 
+  ggtitle("MF GO enrichment 683 genes") +
+  theme_bw() +
+  theme(axis.text.x = element_text(color="black"),
+        axis.text.y = element_text(color="black"),
+        axis.ticks = element_line(color = "black")) +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  scale_size_area(max_size = 10) +
+  scale_color_viridis()
+
+df_ego_analysis_significant %>% filter(ontology=="CC") %>% arrange(qvalue) %>% 
+  head(5) %>% 
+  mutate(Description = fct_reorder(Description, FoldEnrich)) %>%
+  ggplot(aes(x=FoldEnrich, y=Description, color=-log10(qvalue))) +
+  geom_point(aes(size = Count))  + xlab("Fold enrichment") + 
+  ylab("GO term") + 
+  ggtitle("CC GO enrichment 683 genes") +
+  theme_bw() +
+  theme(axis.text.x = element_text(color="black"),
+        axis.text.y = element_text(color="black"),
+        axis.ticks = element_line(color = "black")) +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  scale_size_area(max_size = 10) +
+  scale_color_viridis()
+
+
+
+```
+
+
+
+
+
+# Genes within the NOR
+
+Look at barrnap annotation and take the region of chr6 containing the 45S repeat (chr6-16607976..24007754) and extract the gff from the gene annotation
+
+
+```{bash, eval=FALSE}
+
+# Get gene ID
+grep -oP '(?<=ID=)\w+' genes-chr6-16607976..24007754_genes_within_NOR.gff3 | grep -v "_" | sort | uniq > genes_ID_chr6_16607976_24007754_genes_within_NOR.txt
+
+# 180 genes
+
+```
+
+
+## GO NOR genes
+
+```{r}
+
+gene_ID <- read.delim("genes_ID_chr6_16607976_24007754_genes_within_NOR.txt", header=F)
+# 180
+
+
+```
+
+
+Overlap with the 683 NA genes from the B73 NIL overlap.
+
+```{r}
+
+gene_ID_NOR <- read.delim("genes_ID_chr6_16607976_24007754_genes_within_NOR.txt", header=F)
+
+gene_ID_683 <- read.delim("data/venn_overlap_top5_all_B73_like.txt", header=F)
+
+base::intersect(gene_ID_NOR$V1, gene_ID_683$V1)
+
+```
+
+No common genes with the 180 NOR genes and the list of NA genes from the B73 NIL F1 intersect.
+
+
+
+# Previous A/T SNP calling based on a A copy
+
+### Mapping
+
+Take one copy of 28S (with A allele) chr6:22388348..22391730 => Size 3,382 bp
+
+```{bash, eval=FALSE}
+
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/28S_B73
+
+# Take one copy of 28S (with A allele) => on - strand so use -s in getfasta to have
+# the 28S in the transcription direction
+# chr6:22388348..22391730 (- strand) => Size 3,382 bp
+
+echo -e "chr6\t22388348\t22391730\t28S\t.\t-" > seq_28S_B73.bed
+
+# Isolate the 28S sequence from the B73 NAM5 genome fasta file
+bedtools getfasta -s -fi /mnt/ceph-hdd/projects/scc_uanp_scholten/data/databases/genomes/B73_NAM5/Zm-B73-REFERENCE-NAM-5.0.fa -bed seq_28S_B73.bed > seq_28S_B73.fa
+
+# Rename fasta header "seq_28S" to avoid non regex characters
+
+# Create bowtie index
+srun -p scc-cpu --cpus-per-task=4 --mem=4G --time=00:10:00 bowtie-build \
+  -f seq_28S_B73.fa seq_28S_B73 &
+
+# Check position of the A/T polymorphism
+bowtie -x seq_28S_B73 -c CTTGAAAATCCGGAGGACCGAATA
+0       +       seq_28S 1790    CTTGAAAATCCGGAGGACCGAATA        IIIIIIIIIIIIIIIIIIIIIIII        0
+# reads processed: 1
+# reads with at least one alignment: 1 (100.00%)
+# reads that failed to align: 0 (0.00%)
+Reported 1 alignments
+
+# Polymorphism located at position 1790+24 = 1814 on the 28S sequence
+
+```
+
+This copy has A allele, making it the REF allele in the variant calling, T being ALT allele (alternative allele).
+
+
+Map with 2 mismatches allowed (default bowtie: -n 2)
+
+```{bash, eval=FALSE}
+
+\ls -1 /mnt/ceph-hdd/projects/scc_uanp_scholten/data/ngs_data/BGI_data/F22FTSEUHT1495_LIBfbksR_mRNA_sRNA_degradome_johan_doga/F22FTSEUHT1495_LIBfbksR_PE100/trimmed_fastq/ | cut -d_ -f1,2 | sort | uniq > list_samples.txt
+
+```
+
+
+```{bash, eval=FALSE}
+
+#!/bin/bash
+#
+#SBATCH --job-name=bowtie_mapping
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=10
+#SBATCH --mem=16000
+#SBATCH --output=log/slurm.%j.%A.%a.out
+#SBATCH --error=log/slurm.%j.%A.%a.err
+#SBATCH --partition=scc-cpu
+#SBATCH --time=04:00:00
+#SBATCH --mail-type=END
+#SBATCH --mail-user=johan.zicola@uni-goettingen.de
+#SBATCH --array=1-36
+
+module load gcc bowtie samtools
+
+input_file=$(sed -n ${SLURM_ARRAY_TASK_ID}p list_samples.txt)
+
+path_fastq="/mnt/ceph-hdd/projects/scc_uanp_scholten/data/ngs_data/BGI_data/F22FTSEUHT1495_LIBfbksR_mRNA_sRNA_degradome_johan_doga/F22FTSEUHT1495_LIBfbksR_PE100/trimmed_fastq"
+
+bowtie -p 8 -S -x seq_28S_B73 \
+-1 ${path_fastq}/${input_file}_1.trimmed.fq.gz -2 ${path_fastq}/${input_file}_2.trimmed.fq.gz | \
+samtools view -F 4 -b |  samtools sort -o mapped_reads/${input_file}.bam - 
+
+samtools index mapped_reads/${input_file}.bam
+
+```
+
+Number of reads mapped in each sample
+
+```{bash, eval=FALSE}
+for i in *bam; do 
+  nb_reads=$(samtools flagstats $i | grep "in total" | cut -d' ' -f1)
+  echo -e "$i\t$nb_reads"
+done | sort -k2n
+
+b131xB73_3.bam  15210
+B73_2.bam       18452
+b131_2.bam      19504
+b131_3.bam      19506
+m047_2.bam      20116
+B73xMo17_1.bam  20830
+B73xb015_3.bam  22258
+B73xb015_2.bam  24298
+b172_2.bam      25372
+b172_1.bam      25724
+Mo17_1.bam      25850
+b172xB73_3.bam  26108
+b015_3.bam      26948
+B73xMo17_2.bam  28004
+Mo17_3.bam      31036
+b131xB73_1.bam  33656
+m047_1.bam      35194
+b172xB73_2.bam  35356
+B73xb015_1.bam  37532
+B73_1.bam       39070
+b172xB73_1.bam  41564
+b131xB73_2.bam  42190
+m047xMo17_3.bam 43272
+B73xb172_3.bam  46746
+b015_2.bam      52850
+b172_3.bam      55024
+B73xMo17_3.bam  55214
+b131_1.bam      63312
+m047xMo17_1.bam 65748
+b015_1.bam      68430
+B73xb172_2.bam  71674
+m047_3.bam      77778
+B73_3.bam       130416
+Mo17_2.bam      140708
+m047xMo17_2.bam 173142
+B73xb172_1.bam  180364
+
+
+
+```
+
+### Allele expression
+
+```{r}
+
+module load bcftools
+
+for i in mapped_reads/*bam; do
+  call=$(bcftools mpileup \
+      -d 10000000 \
+      -f seq_28S_B73.fa \
+      -r seq_28S:1814-1814 \
+      -a FORMAT/DP,FORMAT/AD \
+      $i \
+      -Ou |
+  bcftools query -f '%CHROM\t%POS\t%REF\t%ALT[\t%DP\t%AD]\n')
+  name=$(basename "$i" | cut -d. -f1)
+  echo -e "$name\t$call" >> call_1814.txt
+done
+
+cat call_1814.txt
+B73_1   seq_28S 1814    A       T,G,<*> 1332    6,1325,1,0
+B73_2   seq_28S 1814    A       T,C,<*> 668     8,658,2,0
+B73_3   seq_28S 1814    A       T,G,C   4636    27,4606,1,2
+B73xMo17_1      seq_28S 1814    A       T,C,<*> 727     378,348,1,0
+B73xMo17_2      seq_28S 1814    A       T,C,<*> 1028    441,586,1,0
+B73xMo17_3      seq_28S 1814    A       T,C,<*> 1960    929,1029,2,0
+B73xb015_1      seq_28S 1814    A       T,C,<*> 1299    668,630,1,0
+B73xb015_2      seq_28S 1814    A       T,C,<*> 955     503,451,1,0
+B73xb015_3      seq_28S 1814    A       T,C,<*> 836     389,445,2,0
+B73xb172_1      seq_28S 1814    A       T,C,G   6999    3554,3436,6,3
+B73xb172_2      seq_28S 1814    A       T,C,G   2496    1256,1233,5,2
+B73xb172_3      seq_28S 1814    A       T,G,C   1495    797,696,1,1
+Mo17_1  seq_28S 1814    A       T,C,<*> 966     963,2,1,0
+Mo17_2  seq_28S 1814    A       T,G,C   5457    5442,8,4,3
+Mo17_3  seq_28S 1814    A       T,<*>   1142    1113,29,0
+b015_1  seq_28S 1814    A       T,C,G   2453    2443,4,5,1
+b015_2  seq_28S 1814    A       T,C,G   1951    1941,7,2,1
+b015_3  seq_28S 1814    A       T,G,<*> 994     986,7,1,0
+b131_1  seq_28S 1814    A       T,C,<*> 2415    2401,7,7,0
+b131_2  seq_28S 1814    A       T,<*>   703     684,19,0
+b131_3  seq_28S 1814    A       T,G,<*> 739     724,14,1,0
+b131xB73_1      seq_28S 1814    A       T,G,C   1270    664,601,3,2
+b131xB73_2      seq_28S 1814    A       T,G,C   1624    847,775,1,1
+b131xB73_3      seq_28S 1814    A       T,G,<*> 513     277,235,1,0
+b172_1  seq_28S 1814    A       T,G,<*> 929     927,1,1,0
+b172_2  seq_28S 1814    A       T,G,<*> 993     982,10,1,0
+b172_3  seq_28S 1814    A       T,C,G   1987    1973,12,1,1
+b172xB73_1      seq_28S 1814    A       T,<*>   1480    745,735,0
+b172xB73_2      seq_28S 1814    A       T,C,G   1302    638,657,5,2
+b172xB73_3      seq_28S 1814    A       T,C,<*> 902     413,488,1,0
+m047_1  seq_28S 1814    A       T,G,C   1252    3,1247,1,1
+m047_2  seq_28S 1814    A       T,C,<*> 715     3,711,1,0
+m047_3  seq_28S 1814    A       T,C,G   2825    71,2741,7,6
+m047xMo17_1     seq_28S 1814    A       T,<*>   2337    1226,1111,0
+m047xMo17_2     seq_28S 1814    A       T,C,G   6531    3307,3199,20,5
+m047xMo17_3     seq_28S 1814    A       T,C,G   1574    796,769,8,1
+
+
+```
+
+
+| sample      | DP   | A    | T    | fraction_A | fraction_T |
+|-------------|------|------|------|------------|------------|
+| B73_1       | 1332 | 6    | 1325 | 0%         | 100%       |
+| B73_2       | 668  | 8    | 658  | 1%         | 99%        |
+| B73_3       | 4636 | 27   | 4606 | 1%         | 99%        |
+| B73xMo17_1  | 727  | 378  | 348  | 52%        | 48%        |
+| B73xMo17_2  | 1028 | 441  | 586  | 43%        | 57%        |
+| B73xMo17_3  | 1960 | 929  | 1029 | 47%        | 53%        |
+| B73xb015_1  | 1299 | 668  | 630  | 51%        | 49%        |
+| B73xb015_2  | 955  | 503  | 451  | 53%        | 47%        |
+| B73xb015_3  | 836  | 389  | 445  | 47%        | 53%        |
+| B73xb172_1  | 6999 | 3554 | 3436 | 51%        | 49%        |
+| B73xb172_2  | 2496 | 1256 | 1233 | 50%        | 50%        |
+| B73xb172_3  | 1495 | 797  | 696  | 53%        | 47%        |
+| Mo17_1      | 966  | 963  | 2    | 100%       | 0%         |
+| Mo17_2      | 5457 | 5442 | 8    | 100%       | 0%         |
+| Mo17_3      | 1142 | 1113 | 29   | 97%        | 3%         |
+| b015_1      | 2453 | 2443 | 4    | 100%       | 0%         |
+| b015_2      | 1951 | 1941 | 7    | 100%       | 0%         |
+| b015_3      | 994  | 986  | 7    | 99%        | 1%         |
+| b131_1      | 2415 | 2401 | 7    | 100%       | 0%         |
+| b131_2      | 703  | 684  | 19   | 97%        | 3%         |
+| b131_3      | 739  | 724  | 14   | 98%        | 2%         |
+| b131xB73_1  | 1270 | 664  | 601  | 52%        | 48%        |
+| b131xB73_2  | 1624 | 847  | 775  | 52%        | 48%        |
+| b131xB73_3  | 513  | 277  | 235  | 54%        | 46%        |
+| b172_1      | 929  | 927  | 1    | 100%       | 0%         |
+| b172_2      | 993  | 982  | 10   | 99%        | 1%         |
+| b172_3      | 1987 | 1973 | 12   | 99%        | 1%         |
+| b172xB73_1  | 1480 | 745  | 735  | 50%        | 50%        |
+| b172xB73_2  | 1302 | 638  | 657  | 49%        | 51%        |
+| b172xB73_3  | 902  | 413  | 488  | 46%        | 54%        |
+| m047_1      | 1252 | 3    | 1247 | 0%         | 100%       |
+| m047_2      | 715  | 3    | 711  | 0%         | 100%       |
+| m047_3      | 2825 | 71   | 2741 | 3%         | 97%        |
+| m047xMo17_1 | 2337 | 1226 | 1111 | 52%        | 48%        |
+| m047xMo17_2 | 6531 | 3307 | 3199 | 51%        | 49%        |
+| m047xMo17_3 | 1574 | 796  | 769  | 51%        | 49%        |
+
+
+
+
+# 35S rRNA expression analysis
+
+The amount of reads mapping at the 35S loci can provide an estimate of rRNA expression in the different genotypes. Follow strategy of [Li et al 2018](https://genome.cshlp.org/content/28/10/1555)
+
+Use one 35S copy as mapping template => chr6:22379998..22385787 (- strand) B73 NAM5
+
+```{bash, eval=FALSE}
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rnaseq/mapping_45S
+
+\ls -1 /mnt/ceph-hdd/projects/scc_uanp_scholten/data/ngs_data/BGI_data/F22FTSEUHT1495_LIBfbksR_mRNA_sRNA_degradome_johan_doga/F22FTSEUHT1495_LIBfbksR_PE100/trimmed_fastq/ | cut -d_ -f1,2 | sort | uniq > list_samples.txt
+
+module load gcc bowtie
+
+bowtie-build -f 35S.fa 35S
+
+```
+
+
+```{bash, eval=FALSE}
+
+#!/bin/bash
+#
+#SBATCH --job-name=bowtie_mapping
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=10
+#SBATCH --mem=16000
+#SBATCH --output=log/slurm.%j.%A.%a.out
+#SBATCH --error=log/slurm.%j.%A.%a.err
+#SBATCH --partition=scc-cpu
+#SBATCH --time=04:00:00
+#SBATCH --mail-type=END
+#SBATCH --mail-user=johan.zicola@uni-goettingen.de
+#SBATCH --array=1-36
+
+module load gcc bowtie samtools
+
+input_file=$(sed -n ${SLURM_ARRAY_TASK_ID}p list_samples.txt)
+
+path_fastq="/mnt/ceph-hdd/projects/scc_uanp_scholten/data/ngs_data/BGI_data/F22FTSEUHT1495_LIBfbksR_mRNA_sRNA_degradome_johan_doga/F22FTSEUHT1495_LIBfbksR_PE100/trimmed_fastq"
+
+outdir="/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rnaseq/mapping_45S"
+
+bowtie -p 8 -S -x 35S \
+-1 ${path_fastq}/${input_file}_1.trimmed.fq.gz -2 ${path_fastq}/${input_file}_2.trimmed.fq.gz | \
+samtools view -F 4 -b |  samtools sort -o ${outdir}/mapped_reads/${input_file}.bam - 
+
+samtools index ${outdir}/mapped_reads/${input_file}.bam
+
+```
+
+```{bash, eval=FALSE}
+# Check number of reads
+# R1
+samtools view -f 64 m047_1.bam | wc -l
+34972
+
+# R2
+samtools view -f 128 m047_1.bam | wc -l
+34972
+
+# Same number for reads => all mapped reads are paired.
+
+# Get read count per sample
+for i in *bam; do
+  read_count=$(samtools view -f 64 $i | wc -l)
+  echo -e "${i%%.*}\t$read_count"
+done > summary_read_count_35S.txt
+
+```
+
+
+### Use Salmon read count
+
+Import the read count in R and add it to the cts as an additional line.
+
+I combined the read counts from Salmon for all genes to the read count found by bowtie for the reads mapping to 35S and create a new gene called "35S".
+
+
+```{r}
+
+coldata <- read.table ("data/rnaseq/coldata.txt", header=T)
+coldata[] <- lapply(coldata, as.factor)
+
+txi <- readRDS("data/rnaseq/txi.rds")
+
+cts <- as.matrix(txi$counts)
+
+# Convert double in integers
+cts[] <- round(cts)
+
+#cts <- cts %>% column_to_rownames(1)
+
+# Import read count for 35S
+summary_read_count_35S <- read.delim("data/rnaseq/summary_read_count_35S.txt", header=FALSE)
+colnames(summary_read_count_35S) <- c("sample","read_count")
+
+# Reorder dataframe to follow cts column
+summary_read_count_35S_reorder <- summary_read_count_35S %>% arrange(factor(sample, levels = colnames(cts)))
+
+all(summary_read_count_35S_reorder$sample == colnames(cts))
+
+cts1 <- rbind(cts, as.integer(summary_read_count_35S_reorder$read_count))
+
+# Give name last row
+rownames(cts1) <- c(rownames(cts), "35S")
+
+```
+
+Check normalized expression
+
+```{r}
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromMatrix(cts1,
+                  colData = coldata,
+                  design = ~ 1)
+
+plot_gene("35S")
+
+```
+
+### Use RPM
+
+
+```{r}
+m_cts <- as.matrix(cts1)
+
+# RPM normalize by dividing each value by the sum of the column and multiply by 1e6
+rpm <- sweep(m_cts, 2, colSums(m_cts),`/`)
+rpm <- rpm * 1e6
+
+# Check, every column should sum to 1e6
+colSums(rpm)
+# 1e6
+
+plot(rpm[39092,])
+
+df_35s <- as.data.frame(rpm[39092,])
+colnames(df_35s) <- "RPM"
+df_35s <- df_35s %>% rownames_to_column("sample")
+
+df_35s$genotype <- sub("_.*", "", df_35s$sample)
+
+
+  df_35s$genotype <- factor(df_35s$genotype, 
+                          levels = c("B73", "Mo17", "b015", "b131", 
+                                     "b172", "m047", "B73xMo17", 
+                                     "B73xb015", "b131xB73", "B73xb172", 
+                                     "b172xB73", "m047xMo17"), ordered = T)
+
+# Order genotypes
+ggboxplot(df_35s, x="genotype",y="RPM", add="jitter") + theme(axis.text.x = element_text(angle=90, hjust=1))
+```
+
+
+### Gene expression correlation with 35S expression
+
+```{r}
+
+dds <- DESeqDataSetFromMatrix(cts1,
+                  colData = coldata,
+                  design = ~ 1)
+
+vsd <- vst(dds, blind = TRUE)
+expr <- assay(vsd)
+
+gene <- "35S"
+
+correlations <- cor(
+    expr[gene, ],
+    t(expr),
+    method = "pearson"
+)
+
+cor <- t(correlations)
+cor_sort <- cor[order(cor[, 1], decreasing = TRUE), , drop = FALSE]
+
+# Most correlated gene is 35S as expected (r=1) delete this entry
+cor_sort <- cor_sort[-1,]
+
+# Remove NA values
+cor_sort <- na.omit(cor_sort)
+
+```
+
+#### GO top 20 positive correlation
+
+
+```{r}
+# Do GO on 100 most correlated genes
+top20_pos_cor <- names(head(cor_sort, 20))
+
+lp <- perform_GO(top20_pos_cor)
+
+lp[[1]]
+lp[[2]]
+lp[[3]]
+
+```
+
+Clear enrichment for terms related to photosynthesis
+
+#### GO top 20 negative correlation
+
+```{r}
+# Do GO on 100 most correlated genes
+top20_pos_neg <- names(tail(cor_sort, 20))
+
+lp <- perform_GO(top20_pos_neg)
+
+lp[[1]]
+lp[[2]]
+lp[[3]]
+
+```
+
+
+### 35S expression normalized by other genes
+
+alt11 => Zm00001eb223670
+
+actin1 => Zm00001eb348450
+
+elfa9 => Zm00001eb385900
+
+tubulin beta-9 chain-like => Zm00001eb274110
+
+tua4 => Zm00001eb215710
+
+sam2 => Zm00001eb078440
+
+```{r}
+coldata <- read.table ("data/rnaseq/coldata.txt", header=T)
+coldata[] <- lapply(coldata, as.factor)
+
+txi <- readRDS("data/rnaseq/txi.rds")
+
+cts <- as.matrix(txi$counts)
+
+# Convert double in integers
+cts[] <- round(cts)
+
+#cts <- cts %>% column_to_rownames(1)
+
+# Import read count for 35S
+summary_read_count_35S <- read.delim("data/rnaseq/summary_read_count_35S.txt", header=FALSE)
+colnames(summary_read_count_35S) <- c("sample","read_count")
+
+# Reorder dataframe to follow cts column
+summary_read_count_35S_reorder <- summary_read_count_35S %>% arrange(factor(sample, levels = colnames(cts)))
+
+all(summary_read_count_35S_reorder$sample == colnames(cts))
+
+cts1 <- rbind(cts, as.integer(summary_read_count_35S_reorder$read_count))
+
+# Give name last row
+rownames(cts1) <- c(rownames(cts), "35S")
+
+# 
+dds <- DESeqDataSetFromMatrix(cts1,
+                  colData = coldata,
+                  design = ~ 1)
+
+plot_gene("Zm00001eb223670")
+
+```
+
+```{r}
+plot_gene("Zm00001eb348450")
+```
+
+
+```{r}
+plot_gene("Zm00001eb385900")
+```
+
+```{r}
+plot_gene("Zm00001eb274110")
+```
+
+
+```{r}
+plot_gene("Zm00001eb215710")
+```
+
+```{r}
+plot_gene("Zm00001eb078440")
+```
+
+Use Zm00001eb274110 (tubulin)
+
+```{r}
+gene_check = "35S"
+gene_ref = "Zm00001eb274110"
+  
+data_check <- plotCounts(dds,
+  gene = gene_check, intgroup = "genotype",
+  main = gene_check, return = TRUE
+)
+
+data_ref <- plotCounts(dds,
+  gene = gene_ref, intgroup = "genotype",
+  main = gene_ref, return = TRUE
+)
+
+data_norm <- cbind(data_check, data_ref)
+data_norm <- data_norm[,c(1,3,4)]
+colnames(data_norm) <- c("35S","REF","genotype")
+
+data_norm$count_norm <- data_norm$`35S`/ data_norm$REF
+
+  data_norm$genotype <- factor(data_norm$genotype, 
+                          levels = c("B73", "Mo17", "b015", "b131", 
+                                     "b172", "m047", "B73xMo17", 
+                                     "B73xb015", "b131xB73", "B73xb172", 
+                                     "b172xB73", "m047xMo17"), ordered = T)
+
+  p <- data_norm %>%
+    ggplot(aes(x = genotype, y = count_norm)) +
+    geom_boxplot(fill = "white", outlier.colour = NA) +
+    geom_point(size = 2) +
+    theme_bw() +
+    ggtitle("35S nromalized by tubulin") +
+    theme(plot.title = element_text(hjust = 0.5)) +
+    ylab("Normalized read count") +
+    xlab("Genotype") +
+    theme(axis.text.x = element_text(angle = 90, hjust = 1))
+  
+p
+```
+
+
+
+#.
+
+## Nuclear gene expression analysis
+
+### Creating Salmon indexes
+
+```{bash, eval=FALSE}
+
+cd /mnt/ceph-hdd/projects/scc_uanp_scholten/data/databases/genomes/B73_NAM5/mapping_index_salmon
+
+# Get fasta file of the genome assemblies
+server="http://ftp.ensemblgenomes.org/pub/plants/release-51"
+
+wget ${server}/fasta/zea_mays/dna/Zea_mays.Zm-B73-REFERENCE-NAM-5.0.dna.toplevel.fa.gz
+
+gunzip Zea_mays.Zm-B73-REFERENCE-NAM-5.0.dna.toplevel.fa.gz
+
+samtools index Zea_mays.Zm-B73-REFERENCE-NAM-5.0.dna.toplevel.fa
+
+# Create decoys.txt
+cut -f1 Zea_mays.Zm-B73-REFERENCE-NAM-5.0.dna.toplevel.fa.fai > decoys.txt
+
+# Get cDNA sequences
+wget ${server}//fasta/zea_mays/cdna/Zea_mays.Zm-B73-REFERENCE-NAM-5.0.cdna.all.fa.gz
+
+gunzip Zea_mays.Zm-B73-REFERENCE-NAM-5.0.cdna.all.fa.gz
+
+# Merge all fasta files and remove extra information from the headers
+cat Zea_mays.Zm-B73-REFERENCE-NAM-5.0.cdna.all.fa Zea_mays.Zm-B73-REFERENCE-NAM-5.0.dna.toplevel.fa | cut -d' ' -f1 > B73_NAM5_index.fasta
+
+```
+
+
+```{bash, eval=FALSE}
+#!/bin/bash
+#SBATCH --job-name=build_index_salmon
+#SBATCH --partition=medium
+#SBATCH --mem=60G
+#SBATCH --time=05:00:00
+#SBATCH --cpus-per-task=8
+#SBATCH --output=slurm/%x.%j.out
+#SBATCH --error=slurm/%x.%j.err
+#SBATCH --mail-type=END
+#SBATCH --mail-user=johan.zicola@uni-goettingen.de
+
+module load salmon/1.10.2
+
+salmon index -t B73_NAM5_index.fasta -p 8 -i B73_NAM5_index --decoys decoys.txt
+
+```
+
+It took 30 minutes with 60 Gb RAM and 8 threads.
+
+Create a tx2gene file (transcript id in 1st column and gene id in second column, header names are not important).
+
+```{bash, eval=FALSE}
+
+samtools faidx Zea_mays.Zm-B73-REFERENCE-NAM-5.0.cdna.all.fa
+
+cut -f1 Zm-B73-REFERENCE-NAM-5.0_Zm00001eb.1.cdna.fa.fai | cut -d_ -f1 > gene
+cut -f1 Zm-B73-REFERENCE-NAM-5.0_Zm00001eb.1.cdna.fa.fai > tx
+
+paste tx gene > tx2gene.txt
+rm tx gene
+
+```
+
+### Mapping
+
+```{bash, eval=FALSE}
+# Old location
+cd /usr/users/npghpc/data/NGS_data/BGI_data/F22FTSEUHT1495_LIBfbksR_mRNA_sRNA_degradome_johan_doga/F22FTSEUHT1495_LIBfbksR_PE100
+
+# New location
+cd /mnt/ceph-hdd/projects/scc_uanp_scholten/data/ngs_data/BGI_data/F22FTSEUHT1495_LIBfbksR_mRNA_sRNA_degradome_johan_doga/F22FTSEUHT1495_LIBfbksR_PE100
+
+```
+
+
+```{bash, eval=FALSE}
+#!/bin/bash
+#SBATCH --job-name=salmon_mapping
+#SBATCH --cpus-per-task=12
+#SBATCH --partition=medium
+#SBATCH --mem=30G
+#SBATCH --time=00:40:00
+#SBATCH -o slurm/%x.%a.%j.out
+#SBATCH -e slurm/%x.%a.%j.err
+#SBATCH --mail-type=END
+#SBATCH --mail-user=johan.zicola@uni-goettingen.de
+#SBATCH --array=1-36
+
+module load gcc/14.2.0 openmpi/4.1.7 salmon/1.10.3
+
+sample_id=$(sed -n ${SLURM_ARRAY_TASK_ID}p sample_id.txt)
+fastq1="raw_data/${sample_id}/${sample_id}_L1_1.fq.gz"
+fastq2="raw_data/${sample_id}/${sample_id}_L1_2.fq.gz"
+
+path_index="/mnt/ceph-hdd/projects/scc_uanp_scholten/data/databases/genomes/B73_NAM5/mapping_index_salmon/B73_NAM5_index"
+output_dir="/usr/users/npghpc/data/NGS_data/BGI_data/F22FTSEUHT1495_LIBfbksR_mRNA_sRNA_degradome_johan_doga/F22FTSEUHT1495_LIBfbksR_PE100/salmon_mapping"
+
+salmon quant -p 12 --libType A -i $path_index -1 $fastq1 -2 $fastq2 \
+  -o ${output_dir}/$sample_id --validateMappings --gcBias
+
+``` 
+
+The mapping took around 4-5 min.
+
+Library type as automatically defined as ISR by Salmon
+
+```{bash, eval=FALSE}
+find salmon_mapping -name "*log" -exec grep "likely library" {} \;
+```
+
+### Mapping rate
+
+```{bash, eval=FALSE}
+
+find salmon_mapping -name "salmon_quant.log" -exec echo {} \; -exec grep "Mapping rate" {} \;   > mapping_rate.txt
+
+```
+
+The mapping rate is from 37.55% (B73xb172_3) to 88% (b172_3) (35/36 samples > 82%)
+
+The sample with low mapping rate is B73xb172_3. Perhaps there is contamination in this sample?
+
+### Check for contamination in B73xb172_3
+
+```{bash, eval=FALSE}
+# Convert fastq to fasta (fastq not used as input in NCBI FCS GX
+seqkit fq2fa B73xb172_3_L1_1.fq.gz > B73xb172_3_L1_1.fa
+
+# Keep only the first part of read names (e.g. V350165569L4C001R00100002554:0:0:0:0
+# instead of V350165569L4C001R00100002554:0:0:0:0 1:N:0:AGGATAGG_GGAATCTC)
+cut -d' ' -f1 B73xb172_3_L1_1.fa > B73xb172_3_L1_1.simplified_readname.fa
+
+seqkit stats B73xb172_3_L1_1.simplified_readname.fa
+file                                    format  type   num_seqs      sum_len  min_len  avg_len  max_len
+B73xb172_3_L1_1.simplified_readname.fa  FASTA   DNA   8,966,663  896,666,300      100      100      100
+
+```
+
+Upload one fasta file B73xb172_3_L1_1.simplified_readname.fa from the R1 pair on usegalaxy.org and run NCBI FCS GX (use taxonomic identifier 4577, Zea mays).
+
+Export Action report as `NCBI_FCS_GX_B73xb172_3.tabular`
+
+```{bash, eval=FALSE}
+
+# Out of the 8,966,663 sequence used as input, half (4063991) are tagged as contaminants
+
+wc -l NCBI_FCS_GX_B73xb172_3.tabular
+4063991 NCBI_FCS_GX_B73xb172_3.tabular
+
+cut -f6 NCBI_FCS_GX_B73xb172_3.tabular | sort | uniq -c
+     25 anml:amphibians
+     33 anml:birds
+    247 anml:crustaceans
+     31 anml:echinoderms
+   2415 anml:insects
+    393 anml:mammals
+      3 anml:marsupials
+    146 anml:molluscs
+   5822 anml:primates
+     87 anml:reptiles
+     20 anml:rodents
+     43 arch:archaea
+      1 div
+ 140204 fung:ascomycetes
+3790995 fung:basidiomycetes
+  41041 fung:budding yeasts
+   9771 fung:chytrids
+  66300 fung:fungi
+    815 prok:CFB group bacteria
+    297 prok:a-proteobacteria
+    231 prok:b-proteobacteria
+     38 prok:bacteria
+    132 prok:cyanobacteria
+      8 prok:d-proteobacteria
+    992 prok:firmicutes
+    358 prok:g-proteobacteria
+      1 prok:green sulfur bacteria
+   3391 prok:high GC Gram+
+      6 prok:proteobacteria
+     48 prst:euglenoids
+      1 synt:synthetic
+     24 virs:eukaryotic viruses
+     66 virs:prokaryotic viruses
+      5 virs:viruses
+```
+
+Biggest contamination mapped as fung:basidiomycetes.
+
+```{bash, eval=FALSE}
+
+cat NCBI_FCS_GX_B73xb172_3.tabular | cut -f8  | sort | uniq -c | sort -r
+584719 Psilocybe cubensis
+ 270751 Galerina marginata
+ 242401 Pleurotus citrinopileatus
+ 176408 Psilocybe cf. subviscida
+ 172890 Tricholomella constricta
+ 146609 Psilocybe azurescens
+ 141539 Lyophyllum atratum
+ 119538 Psilocybe mexicana
+ 108978 Pholiota molesta
+  96796 Agrocybe pediades
+  74672 Lepiota venenata
+  68680 Neoantrodia serialis
+  61894 Hericium coralloides
+  60324 Pleurotus sapidus
+  56757 Pholiota adiposa
+  49694 Mucidula mucida
+  41517 Calvatia gigantea
+  41217 Panellus pusillus
+  40181 Grifola frondosa
+  38644 Gloeostereum incarnatum
+  37041 Abortiporus biennis
+  36085 Ceratobasidium sp. AG-Ba
+  34120 Lactarius quietus
+
+
+```
+
+Filter out contaminant reads:
+
+```{bash, eval=FALSE}
+# Retrieve only seq_id (first column)
+grep -v "#" NCBI_FCS_GX_B73xb172_3.tabular| cut -f1 > NCBI_FCS_GX_B73xb172_3.seqID
+
+# Exclude all reads matching the contaminant seq_id (same read ID for R1 and R2)
+cd /mnt/ceph-hdd/projects/scc_uanp_scholten/data/ngs_data/BGI_data/F22FTSEUHT1495_LIBfbksR_mRNA_sRNA_degradome_johan_doga/F22FTSEUHT1495_LIBfbksR_PE100/raw_data/B73xb172_3
+
+cp /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rnaseq/NCBI_FCS_GX_B73xb172_3.seqID .
+
+srun -p scc-cpu seqkit grep -v -f NCBI_FCS_GX_B73xb172_3.seqID B73xb172_3_L1_1.fq.gz > B73xb172_3_L1_1.cleaned.fq &
+
+srun -p scc-cpu seqkit grep -v -f NCBI_FCS_GX_B73xb172_3.seqID B73xb172_3_L1_2.fq.gz > B73xb172_3_L1_2.cleaned.fq &
+
+# Before cleaning
+seqkit stats *.fq.gz
+processed files:  2 / 2 [======================================] ETA: 0s. done
+file                   format  type   num_seqs      sum_len  min_len  avg_len  max_len
+B73xb172_3_L1_1.fq.gz  FASTQ   DNA   8,966,663  896,666,300      100      100      100
+B73xb172_3_L1_2.fq.gz  FASTQ   DNA   8,966,663  896,666,300      100      100      100
+
+# After cleaning
+seqkit stats *fq
+processed files:  2 / 2 [======================================] ETA: 0s. done
+file                        format  type   num_seqs      sum_len  min_len  avg_len  max_len
+B73xb172_3_L1_1.cleaned.fq  FASTQ   DNA   4,902,674  490,267,400      100      100      100
+B73xb172_3_L1_2.cleaned.fq  FASTQ   DNA   4,902,674  490,267,400      100      100      100
+
+# Create new dir to put the contaminated fastq files
+mkdir contaminated_fastq_raw
+mv B73xb172_3_L1_1.fq.gz B73xb172_3_L1_2.fq.gz contaminated_fastq_raw
+
+# Rename cleaned up
+mv B73xb172_3_L1_1.cleaned.fq B73xb172_3_L1_1.fq
+mv B73xb172_3_L1_2.cleaned.fq B73xb172_3_L1_2.fq
+
+# Compress files
+gzip B73xb172_3_L1_1.fq
+gzip B73xb172_3_L1_2.fq
+
+```
+
+NB: Upload filtered data on NCBI!
+
+Redo mapping with cleaned fastq files
+
+```{bash, eval=FALSE}
+#!/bin/bash
+#SBATCH --job-name=salmon_mapping
+#SBATCH --cpus-per-task=12
+#SBATCH --partition=scc-cpu
+#SBATCH --mem=20G
+#SBATCH --time=00:40:00
+#SBATCH -o slurm/%x.%a.%j.out
+#SBATCH -e slurm/%x.%a.%j.err
+#SBATCH --mail-type=END
+#SBATCH --mail-user=johan.zicola@uni-goettingen.de
+
+module load gcc/14.2.0 openmpi/4.1.7 salmon/1.10.3
+
+fastq1="raw_data/B73xb172_3/B73xb172_3_L1_1.fq.gz"
+fastq2="raw_data/B73xb172_3/B73xb172_3_L1_2.fq.gz"
+
+path_index="/mnt/ceph-hdd/projects/scc_uanp_scholten/data/databases/genomes/B73_NAM5/mapping_index_salmon/B73_NAM5_index"
+output_dir="/mnt/ceph-hdd/projects/scc_uanp_scholten/data/ngs_data/BGI_data/F22FTSEUHT1495_LIBfbksR_mRNA_sRNA_degradome_johan_doga/F22FTSEUHT1495_LIBfbksR_PE100/salmon_mapping"
+
+salmon quant -p 12 --libType A -i $path_index -1 $fastq1 -2 $fastq2 \
+  -o ${output_dir}/B73xb172_3 --validateMappings --gcBias
+```
+
+```{bash, eval=FALSE}
+# Mapping with contaminated reads
+grep "Mapping rate" salmon_mapping.12.9282912.err
+[2025-06-20 09:54:23.038] [jointLog] [info] Mapping rate = 37.5552%
+
+# Mapping with filtered reads
+grep "Mapping rate" salmon_mapping.4294967294.15772631.err
+[2026-09-07 10:38:52.411] [jointLog] [info] Mapping rate = 68.6577%
+
+```
+
+The mapping rate moved from 37.55%  to 68.65% but is still lower than the 80% of other samples.
+
+Since the mapping rate is still low, this sample will be excluded from further analysis.
+
+
+
+#.
+
+## Allele-specific expression A/T 25S sRNA-seq
+
+### Mapping
+
+```{bash, eval=FALSE}
+find /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/sRNA_data/trimmed_fastq/ -name "*gz" > list_fastq.txt
+
+```
+
+```{bash, eval=FALSE}
+
+#!/bin/bash
+#
+#SBATCH --job-name=bowtie_mapping
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=10
+#SBATCH --mem=16000
+#SBATCH --output=log/slurm.%j.%A.%a.out
+#SBATCH --error=log/slurm.%j.%A.%a.err
+#SBATCH --partition=scc-cpu
+#SBATCH --time=04:00:00
+#SBATCH --mail-type=END
+#SBATCH --mail-user=johan.zicola@uni-goettingen.de
+#SBATCH --array=1-36
+
+module load gcc bowtie samtools
+
+input_file=$(sed -n ${SLURM_ARRAY_TASK_ID}p list_fastq.txt)
+name=$(echo "$input_file" | xargs basename | cut -d. -f1)
+
+bowtie -p 8 -S -x seq_28S_B73 \
+-q $input_file | \
+samtools view -F 4 -b |  samtools sort -o mapped_reads_28S/${name}.bam - 
+
+samtools index mapped_reads_28S/${name}.bam
+
+```
+
+```{bash, eval=FALSE}
+for i in *bam; do 
+  nb_reads=$(samtools flagstats $i | grep "in total" | cut -d' ' -f1)
+  echo -e "$i\t$nb_reads"
+done | sort -k2n
+
+B73xMo17_rep3.bam       697382
+b131_rep1.bam   746157
+B73xb015_rep1.bam       829702
+B73xb172_rep1.bam       830128
+B73xb015_rep3.bam       982459
+b172xB73_rep3.bam       997730
+B73_rep1.bam    1006499
+Mo17_rep1.bam   1066441
+b172xB73_rep1.bam       1138996
+b015_rep1.bam   1333385
+b131xB73_rep3.bam       1333888
+B73xb172_rep3.bam       1352906
+B73xMo17_rep1.bam       1448066
+m047xMo17_rep1.bam      1507806
+B73xMo17_rep2.bam       1535093
+m047_rep1.bam   1604179
+b172_rep1.bam   1671908
+m047xMo17_rep3.bam      1775788
+B73_rep3.bam    1843183
+b172_rep2.bam   1922397
+m047_rep3.bam   1955160
+Mo17_rep2.bam   1969778
+Mo17_rep3.bam   2179274
+b131_rep3.bam   2346708
+b131xB73_rep1.bam       2352330
+m047xMo17_rep2.bam      2456530
+b172_rep3.bam   2628042
+B73xb172_rep2.bam       2858675
+b015_rep3.bam   2970697
+b131xB73_rep2.bam       3194205
+B73xb015_rep2.bam       3907312
+b131_rep2.bam   5861128
+B73_rep2.bam    5867205
+b015_rep2.bam   6645911
+b172xB73_rep2.bam       7008545
+m047_rep2.bam   9936905
+
+
+```
+
+
+### Allele expression
+
+```{bash, eval=FALSE}
+for i in mapped_reads_28S/*bam; do
+  call=$(bcftools mpileup \
+      -d 10000000 \
+      -f seq_28S_B73.fa \
+      -r seq_28S:1814-1814 \
+      -a FORMAT/DP,FORMAT/AD \
+      $i \
+      -Ou |
+  bcftools query -f '%CHROM\t%POS\t%REF\t%ALT[\t%DP\t%AD]\n')
+  name=$(basename "$i" | cut -d. -f1)
+  echo -e "$name\t$call" >> call_1814.txt
+done
+
+cat call_1814.txt
+B73_rep1        seq_28S 1814    A       T,C,G   4020    302,3676,40,2
+B73_rep2        seq_28S 1814    A       T,C,G   35654   501,34868,247,38
+B73_rep3        seq_28S 1814    A       T,C,G   8171    213,7870,65,23
+B73xMo17_rep1   seq_28S 1814    A       T,C,G   5899    2190,3658,46,5
+B73xMo17_rep2   seq_28S 1814    A       T,C,G   6796    2387,4363,36,10
+B73xMo17_rep3   seq_28S 1814    A       T,C,G   2730    1059,1657,10,4
+B73xb015_rep1   seq_28S 1814    A       T,C,G   3694    1434,2219,28,13
+B73xb015_rep2   seq_28S 1814    A       T,C,G   17772   7183,10482,85,22
+B73xb015_rep3   seq_28S 1814    A       T,C,G   4792    1629,3111,43,9
+B73xb172_rep1   seq_28S 1814    A       T,C,G   2867    1216,1634,11,6
+B73xb172_rep2   seq_28S 1814    A       T,C,G   13251   5642,7530,66,13
+B73xb172_rep3   seq_28S 1814    A       T,C,G   6130    2633,3445,41,11
+Mo17_rep1       seq_28S 1814    A       T,G,C   2865    2686,166,8,5
+Mo17_rep2       seq_28S 1814    A       T,G,C   8386    8209,159,14,4
+Mo17_rep3       seq_28S 1814    A       T,G,C   8989    8763,197,21,8
+b015_rep1       seq_28S 1814    A       T,G,C   5856    5796,29,28,3
+b015_rep2       seq_28S 1814    A       T,G,C   19434   19231,158,36,9
+b015_rep3       seq_28S 1814    A       G,T,C   13760   13645,56,52,7
+b131_rep1       seq_28S 1814    A       T,G,C   2792    2684,98,8,2
+b131_rep2       seq_28S 1814    A       T,G,C   17751   17434,253,52,12
+b131_rep3       seq_28S 1814    A       T,G,C   8815    8613,171,24,7
+b131xB73_rep1   seq_28S 1814    A       T,G,C   7689    7535,126,23,5
+b131xB73_rep2   seq_28S 1814    A       T,C,G   12505   5016,7404,64,21
+b131xB73_rep3   seq_28S 1814    A       T,C,G   5323    2532,2744,37,10
+b172_rep1       seq_28S 1814    A       T,G,C   5981    5615,343,16,7
+b172_rep2       seq_28S 1814    A       T,G,C   6571    6326,222,17,6
+b172_rep3       seq_28S 1814    A       T,G,C   7228    7013,188,19,8
+b172xB73_rep1   seq_28S 1814    A       T,C,G   5235    2106,3077,34,18
+b172xB73_rep2   seq_28S 1814    A       T,C,G   28863   10474,18213,146,30
+b172xB73_rep3   seq_28S 1814    A       T,C,G   4570    1645,2876,41,8
+m047_rep1       seq_28S 1814    A       T,C,G   9781    88,9594,88,11
+m047_rep2       seq_28S 1814    A       T,C,G   42389   524,41602,250,13
+m047_rep3       seq_28S 1814    A       T,C,G   9480    107,9237,120,16
+m047xMo17_rep1  seq_28S 1814    A       T,C,G   7839    3089,4667,53,30
+m047xMo17_rep2  seq_28S 1814    A       T,C,G   11155   4428,6662,51,14
+m047xMo17_rep3  seq_28S 1814    A       T,C,G   9512    3742,5695,57,18
+
+
+```
+
+| sample         | DP    | A     | T     | fraction_A | fraction_T |
+|----------------|-------|-------|-------|------------|------------|
+| B73_rep1       | 4020  | 302   | 3676  | 8%         | 92%        |
+| B73_rep2       | 35654 | 501   | 34868 | 1%         | 99%        |
+| B73_rep3       | 8171  | 213   | 7870  | 3%         | 97%        |
+| B73xMo17_rep1  | 5899  | 2190  | 3658  | 37%        | 63%        |
+| B73xMo17_rep2  | 6796  | 2387  | 4363  | 35%        | 65%        |
+| B73xMo17_rep3  | 2730  | 1059  | 1657  | 39%        | 61%        |
+| B73xb015_rep1  | 3694  | 1434  | 2219  | 39%        | 61%        |
+| B73xb015_rep2  | 17772 | 7183  | 10482 | 41%        | 59%        |
+| B73xb015_rep3  | 4792  | 1629  | 3111  | 34%        | 66%        |
+| B73xb172_rep1  | 2867  | 1216  | 1634  | 43%        | 57%        |
+| B73xb172_rep2  | 13251 | 5642  | 7530  | 43%        | 57%        |
+| B73xb172_rep3  | 6130  | 2633  | 3445  | 43%        | 57%        |
+| Mo17_rep1      | 2865  | 2686  | 166   | 94%        | 6%         |
+| Mo17_rep2      | 8386  | 8209  | 159   | 98%        | 2%         |
+| Mo17_rep3      | 8989  | 8763  | 197   | 98%        | 2%         |
+| b015_rep1      | 5856  | 5796  | 29    | 100%       | 0%         |
+| b015_rep2      | 19434 | 19231 | 158   | 99%        | 1%         |
+| b015_rep3      | 13760 | 13645 | 56    | 100%       | 0%         |
+| b131_rep1      | 2792  | 2684  | 98    | 96%        | 4%         |
+| b131_rep2      | 17751 | 17434 | 253   | 99%        | 1%         |
+| b131_rep3      | 8815  | 8613  | 171   | 98%        | 2%         |
+| b131xB73_rep1  | 7689  | 7535  | 126   | 98%        | 2%         |
+| b131xB73_rep2  | 12505 | 5016  | 7404  | 40%        | 60%        |
+| b131xB73_rep3  | 5323  | 2532  | 2744  | 48%        | 52%        |
+| b172_rep1      | 5981  | 5615  | 343   | 94%        | 6%         |
+| b172_rep2      | 6571  | 6326  | 222   | 97%        | 3%         |
+| b172_rep3      | 7228  | 7013  | 188   | 97%        | 3%         |
+| b172xB73_rep1  | 5235  | 2106  | 3077  | 41%        | 59%        |
+| b172xB73_rep2  | 28863 | 10474 | 18213 | 37%        | 63%        |
+| b172xB73_rep3  | 4570  | 1645  | 2876  | 36%        | 64%        |
+| m047_rep1      | 9781  | 88    | 9594  | 1%         | 99%        |
+| m047_rep2      | 42389 | 524   | 41602 | 1%         | 99%        |
+| m047_rep3      | 9480  | 107   | 9237  | 1%         | 99%        |
+| m047xMo17_rep1 | 7839  | 3089  | 4667  | 40%        | 60%        |
+| m047xMo17_rep2 | 11155 | 4428  | 6662  | 40%        | 60%        |
+| m047xMo17_rep3 | 9512  | 3742  | 5695  | 40%        | 60%        |
+
+b131xB73_rep1 is likely to actually be b131 based on the expression => Remove this sample.
+
+
+
+# DEG overlap analysis
+
+
+## Overlap DEGs
+
+sig_DEG_b131_B73_b131xB73.txt
+sig_DEG_b172_B73_b172xB73.txt
+sig_DEG_b172_B73_B73xb172.txt
+sig_DEG_b172_B73_B73xb172_b172xB73.txt
+sig_DEG_B73_b015_B73xb015.txt
+sig_DEG_B73_Mo17_B73xMo17.txt
+sig_DEG_Mo17_m047_m047xMo17.txt
+
+```{r}
+
+list_files <- c("sig_DEG_b131_B73_b131xB73.txt", "sig_DEG_b172_B73_b172xB73.txt", "sig_DEG_b172_B73_B73xb172.txt", "sig_DEG_b172_B73_B73xb172_b172xB73.txt", "sig_DEG_B73_b015_B73xb015.txt", "sig_DEG_B73_Mo17_B73xMo17.txt", "sig_DEG_Mo17_m047_m047xMo17.txt")
+
+
+DEG_list <- list()
+
+for (i in 1:length(list_files)){
+  DEG_list[[list_files[[i]]]] <- read.csv(paste("data/rnaseq/",list_files[[i]], sep=""), sep="\t")
+}
+  
+# Check overlap between b131_B73_b131xB73 B73_Mo17_B73xMo17 and b172_B73_B73xb172_b172xB73
+
+
+int1 <- intersect(DEG_list$sig_DEG_B73_Mo17_B73xMo17.txt$geneID, DEG_list$sig_DEG_b131_B73_b131xB73.txt$geneID)
+# 55
+
+int2 <- intersect(int1, DEG_list$sig_DEG_b172_B73_B73xb172_b172xB73.txt$geneID)
+# 11
+```
+
+11 DEGs are common across the 3 analyses
+
+```{r}
+
+list_files <- c("sig_DEG_B73_Mo17_B73xMo17.txt",
+                "sig_DEG_B73_b015_B73xb015.txt",
+                "sig_DEG_b131_B73_b131xB73.txt",
+                "sig_DEG_b172_B73_B73xb172.txt",
+                "sig_DEG_b172_B73_b172xB73.txt",
+                "sig_DEG_Mo17_m047_m047xMo17.txt")
+
+DEG_list <- list()
+
+for (i in 1:length(list_files)){
+  DEG_list[[list_files[[i]]]] <- read.csv(paste("data/rnaseq/",list_files[[i]], sep=""), sep="\t")
+}
+
+
+# Create a list of genes
+DEG_list_geneID <- lapply(DEG_list, `[[`, "geneID")
+
+# Rename
+names(DEG_list_geneID) <- c("B73xMo17","B73xb015","b131xB73","B73xb172","b172xB73","m047xMo17")
+
+total=39091
+
+res <- supertest(DEG_list_geneID, n=total)
+
+#plot(res, sort.by="size", margin=c(2,2,2,2), color.scale.pos=c(0.85,1), legend.pos=c(0.9,0.15))
+plot(res, Layout="landscape", degree=2:5, sort.by="size", margin=c(0.5,5,1,2))
+```
+
+
+```{r}
+
+list_files <- c("sig_DEG_B73_b015_B73xb015.txt",
+                "sig_DEG_b131_B73_b131xB73.txt",
+                "sig_DEG_b172_B73_B73xb172.txt",
+                "sig_DEG_b172_B73_b172xB73.txt",
+                "sig_DEG_Mo17_m047_m047xMo17.txt")
+
+DEG_list <- list()
+
+for (i in 1:length(list_files)){
+  DEG_list[[list_files[[i]]]] <- read.csv(paste("data/rnaseq/",list_files[[i]], sep=""), sep="\t")
+}
+
+
+# Create a list of genes
+DEG_list_geneID <- lapply(DEG_list, `[[`, "geneID")
+
+# Rename
+names(DEG_list_geneID) <- c("B73xb015","b131xB73","B73xb172","b172xB73","m047xMo17")
+
+total=39091
+
+res <- supertest(DEG_list_geneID, n=total)
+
+plot(res, Layout="landscape", degree=2:5, sort.by="size", margin=c(0.5,5,1,2))
+
+plot(res, Layout="landscape", degree=2:5, sort.by="", margin=c(0.5,5,1,2))
+```
+
+Use combined reciprocal b172_B73_B73xb172_b172xB73
+
+
+```{r}
+list_files <- c("sig_DEG_B73_Mo17_B73xMo17.txt",
+                "sig_DEG_B73_b015_B73xb015.txt",
+                "sig_DEG_b131_B73_b131xB73.txt",
+                "sig_DEG_b172_B73_B73xb172_b172xB73.txt",
+                "sig_DEG_Mo17_m047_m047xMo17.txt")
+
+DEG_list <- list()
+
+for (i in 1:length(list_files)){
+  DEG_list[[list_files[[i]]]] <- read.csv(paste("data/rnaseq/",list_files[[i]], sep=""), sep="\t")
+}
+
+# Create a list of genes
+DEG_list_geneID <- lapply(DEG_list, `[[`, "geneID")
+
+# Rename
+names(DEG_list_geneID) <- c("B73xMo17","B73xb015","b131xB73","B73xb172","m047xMo17")
+
+total=39091
+
+res <- supertest(DEG_list_geneID, n=total)
+
+plot(res, Layout="landscape", degree=2:4, sort.by="size", margin=c(0.5,5,1,2))
+
+```
+
+![](images/upset_plot_DEG.png)
+
+Without F1
+
+```{r}
+
+list_files <- c("sig_DEG_B73_b015_B73xb015.txt",
+                "sig_DEG_b131_B73_b131xB73.txt",
+                "sig_DEG_b172_B73_B73xb172_b172xB73.txt",
+                "sig_DEG_Mo17_m047_m047xMo17.txt")
+
+DEG_list <- list()
+
+for (i in 1:length(list_files)){
+  DEG_list[[list_files[[i]]]] <- read.csv(paste("data/rnaseq/",list_files[[i]], sep=""), sep="\t")
+}
+
+
+# Create a list of genes
+DEG_list_geneID <- lapply(DEG_list, `[[`, "geneID")
+
+# Rename
+names(DEG_list_geneID) <- c("B73xb015","b131xB73","B73xb172","m047xMo17")
+
+total=39091
+
+res <- supertest(DEG_list_geneID, n=total)
+
+#plot(res, sort.by="size", margin=c(2,2,2,2), color.scale.pos=c(0.85,1), legend.pos=c(0.9,0.15))
+plot(res, Layout="landscape", degree=2:3, sort.by="size", margin=c(0.5,5,1,2))
+```
+
+
+
+# Redundancy between GO terms
+
+
+```{r}
+
+
+gene_GO0010027 <- df_BP %>% filter(ID=="GO:0010027") %>% 
+        dplyr::select(geneID) %>% str_split("/") %>% unlist()
+
+gene_GO0006364 <- df_BP %>% filter(ID=="GO:0006364") %>% 
+        dplyr::select(geneID) %>% str_split("/") %>% unlist()
+
+gene_GO0009744 <- df_BP %>% filter(ID=="GO:0009744") %>% 
+        dplyr::select(geneID) %>% str_split("/") %>% unlist()
+
+# Get a list of list
+list_genes <- df_BP$geneID %>% str_split("/") 
+
+names(list_genes) <- df_BP$ID
+
+total=39091
+
+res <- supertest(list_genes , n=total)
+
+plot(res, Layout="landscape", degree=1:2, sort.by="size", margin=c(0.5,5,1,2))
+
+```
+
+
+
+# PCA and DEG analysis for each cross - HISAT2 result
+
+Compare number of DEGs with the Salmon analysis
+
+```{r}
+
+cts = read.table("data/rnaseq/cts_hisat2.txt", header=TRUE, row.names=1, check.names = FALSE)
+
+names_cts <- colnames(cts)
+
+index <- names_cts!="B73xb172_3"
+
+cts_cleaned <- cts[,index]
+
+# Rename cts by remove v4 suffix to B73
+colnames(cts_cleaned) <- gsub("v4","",colnames(cts_cleaned))
+
+# Upload the coldata file for all experiment
+coldata <- read.table ("data/rnaseq/coldata.txt", header=T)
+
+all(colnames(cts_cleaned) == coldata$sample)
+
+# Create a DESeqDataSet object
+dds <- DESeqDataSetFromMatrix(countData = cts_cleaned,
+                              colData = coldata,
+                              design= ~ 1)
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+
+# Variance stabilizing transformation
+vsd <- vst(dds, blind=TRUE)
+
+# Create PCA
+pcaData <- plotPCA(vsd, intgroup=c("sample", "genotype"), returnData=TRUE)
+
+# Get percentage variation
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+
+ggplot(pcaData, aes(PC1, PC2, color = genotype, label = sample)) +
+  xlab(paste0("PC1: ", percentVar[1], "% variance")) +
+  ylab(paste0("PC2: ", percentVar[2], "% variance")) +
+  ggtitle("PCA gene expression") +
+  theme_bw() +
+  geom_text(size = 3) +
+  theme(
+    axis.text.x = element_text(color = "black"),
+    axis.text.y = element_text(color = "black"),
+    axis.ticks = element_line(color = "black")
+  ) +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  scale_y_continuous(labels = scales::comma_format())
+```
+
+
+## B73, Mo17, B73xMo17
+
+```{r}
+
+dds <- DESeqDataSetFromMatrix(countData = cts_cleaned,
+                              colData = coldata,
+                              design= ~NOR)
+
+
+selection <- coldata %>% filter(genotype %in% c("B73","Mo17","B73xMo17")) %>% pull(sample)
+
+dds <- dds[, colnames(dds) %in% selection]
+
+# Variance stabilizing transformation
+vsd <- vst(dds, blind=TRUE)
+
+# Create PCA
+pcaData <- plotPCA(vsd, intgroup=c("sample", "NOR"), returnData=TRUE)
+
+# Get percentage variation
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+
+col <- c("#1b9e77","#d95f02")
+
+ggplot(pcaData, aes(PC1, PC2, color = NOR, label = sample)) +
+  xlab(paste0("PC1: ", percentVar[1], "% variance")) +
+  ylab(paste0("PC2: ", percentVar[2], "% variance")) +
+  ggtitle("PCA gene expression") +
+  theme_bw() +
+  scale_color_manual(values=col) + 
+  geom_text(size = 3) +
+  theme(
+    axis.text.x = element_text(color = "black"),
+    axis.text.y = element_text(color = "black"),
+    axis.ticks = element_line(color = "black")
+  ) +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  scale_y_continuous(labels = scales::comma_format())
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+summary(res)
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/rnaseq/sig_DEG_B73_Mo17_B73xMo17_HISAT2.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+```
+
+646
+
+
+```{r}
+
+lp <- perform_GO(sigDEG$int2)
+
+lp[[1]]
+lp[[2]]
+lp[[3]]
+
+
+```
+
+
+## b015, B73, B73xb015
+
+```{r}
+
+dds <- DESeqDataSetFromMatrix(countData = cts_cleaned,
+                              colData = coldata,
+                              design= ~NOR)
+
+selection <- coldata %>% filter(genotype %in% c("b015","B73","B73xb015")) %>% pull(sample)
+
+dds <- dds[, colnames(dds) %in% selection]
+
+vsd <- vst(dds, blind=TRUE)
+
+# Create PCA
+pcaData <- plotPCA(vsd, intgroup=c("sample", "NOR"), returnData=TRUE)
+
+# Get percentage variation
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+
+col <- c("#1b9e77","#d95f02")
+
+ggplot(pcaData, aes(PC1, PC2, color = NOR, label = sample)) +
+  xlab(paste0("PC1: ", percentVar[1], "% variance")) +
+  ylab(paste0("PC2: ", percentVar[2], "% variance")) +
+  ggtitle("PCA gene expression") +
+  theme_bw() +
+  scale_color_manual(values=col) + 
+  geom_text(size = 3) +
+  theme(
+    axis.text.x = element_text(color = "black"),
+    axis.text.y = element_text(color = "black"),
+    axis.ticks = element_line(color = "black")
+  ) +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  scale_y_continuous(labels = scales::comma_format())
+
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+summary(res)
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/rnaseq/sig_DEG_B73_b015_B73xb015_HISAT2.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+
+```
+
+2221 DEGs
+
+![](images/PCA_RNA_B73_b015_B73xb015.png)
+
+
+## b131, B73, b131xB73
+
+```{r}
+
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromMatrix(countData = cts_cleaned,
+                              colData = coldata,
+                              design= ~NOR)
+
+selection <- coldata %>% filter(genotype %in% c("b131","B73","b131xB73")) %>% pull(sample)
+
+dds <- dds[, colnames(dds) %in% selection]
+
+vsd <- vst(dds, blind=TRUE)
+
+# Create PCA
+pcaData <- plotPCA(vsd, intgroup=c("sample", "NOR"), returnData=TRUE)
+
+# Get percentage variation
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+
+col <- c("#1b9e77","#d95f02")
+
+ggplot(pcaData, aes(PC1, PC2, color = NOR, label = sample)) +
+  xlab(paste0("PC1: ", percentVar[1], "% variance")) +
+  ylab(paste0("PC2: ", percentVar[2], "% variance")) +
+  ggtitle("PCA gene expression") +
+  theme_bw() +
+  scale_color_manual(values=col) + 
+  geom_text(size = 3) +
+  theme(
+    axis.text.x = element_text(color = "black"),
+    axis.text.y = element_text(color = "black"),
+    axis.ticks = element_line(color = "black")
+  ) +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  scale_y_continuous(labels = scales::comma_format())
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/rnaseq/sig_DEG_b131_B73_b131xB73_HISAT2.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+
+```
+
+167 DEGs
+
+![](images/PCA_RNA_b131_B73_b131xB73.png)
+
+
+## b172, B73, b172xB73
+
+```{r}
+
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromMatrix(countData = cts_cleaned,
+                              colData = coldata,
+                              design= ~NOR)
+
+
+selection <- coldata %>% filter(genotype %in% c("b172","B73","b172xB73")) %>% pull(sample)
+
+dds <- dds[, colnames(dds) %in% selection]
+
+
+vsd <- vst(dds, blind=TRUE)
+
+# Create PCA
+pcaData <- plotPCA(vsd, intgroup=c("sample", "NOR"), returnData=TRUE)
+
+# Get percentage variation
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+
+col <- c("#1b9e77","#d95f02")
+
+ggplot(pcaData, aes(PC1, PC2, color = NOR, label = sample)) +
+  xlab(paste0("PC1: ", percentVar[1], "% variance")) +
+  ylab(paste0("PC2: ", percentVar[2], "% variance")) +
+  ggtitle("PCA gene expression") +
+  theme_bw() +
+  scale_color_manual(values=col) + 
+  geom_text(size = 3) +
+  theme(
+    axis.text.x = element_text(color = "black"),
+    axis.text.y = element_text(color = "black"),
+    axis.ticks = element_line(color = "black")
+  ) +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  scale_y_continuous(labels = scales::comma_format())
+
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/rnaseq/sig_DEG_b172_B73_b172xB73_HISAT2.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+```
+
+Only 6 DEGs.
+
+![](images/PCA_RNA_b172_b172xB73_B73.png)
+
+## b172, B73, B73xb172
+
+```{r}
+
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromMatrix(countData = cts_cleaned,
+                              colData = coldata,
+                              design= ~NOR)
+
+
+selection <- coldata %>% filter(genotype %in% c("b172","B73","B73xb172")) %>% pull(sample)
+
+dds <- dds[, colnames(dds) %in% selection]
+
+
+vsd <- vst(dds, blind=TRUE)
+
+# Create PCA
+pcaData <- plotPCA(vsd, intgroup=c("sample", "NOR"), returnData=TRUE)
+
+# Get percentage variation
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+
+col <- c("#1b9e77","#d95f02")
+
+ggplot(pcaData, aes(PC1, PC2, color = NOR, label = sample)) +
+  xlab(paste0("PC1: ", percentVar[1], "% variance")) +
+  ylab(paste0("PC2: ", percentVar[2], "% variance")) +
+  ggtitle("PCA gene expression") +
+  theme_bw() +
+  scale_color_manual(values=col) + 
+  geom_text(size = 4) +
+  theme(
+    axis.text.x = element_text(color = "black"),
+    axis.text.y = element_text(color = "black"),
+    axis.ticks = element_line(color = "black")
+  ) +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  scale_y_continuous(labels = scales::comma_format())
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/rnaseq/sig_DEG_b172_B73_B73xb172_HISAT2.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+```
+
+44 DEGs
+
+![](images/PCA_RNA_B73_B73xb172_b172.png)
+
+## b172, B73, B73xb172, b172xB73
+
+```{r}
+
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromMatrix(countData = cts_cleaned,
+                              colData = coldata,
+                              design= ~NOR)
+
+
+selection <- coldata %>% filter(genotype %in% c("b172","B73","B73xb172","b172xB73")) %>% pull(sample)
+
+dds <- dds[, colnames(dds) %in% selection]
+
+
+vsd <- vst(dds, blind=TRUE)
+
+# Create PCA
+pcaData <- plotPCA(vsd, intgroup=c("sample", "NOR"), returnData=TRUE)
+
+# Get percentage variation
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+
+col <- c("#1b9e77","#d95f02")
+
+ggplot(pcaData, aes(PC1, PC2, color = NOR, label = sample)) +
+  xlab(paste0("PC1: ", percentVar[1], "% variance")) +
+  ylab(paste0("PC2: ", percentVar[2], "% variance")) +
+  ggtitle("PCA gene expression") +
+  theme_bw() +
+  scale_color_manual(values=col) + 
+  geom_text(size = 3) +
+  theme(
+    axis.text.x = element_text(color = "black"),
+    axis.text.y = element_text(color = "black"),
+    axis.ticks = element_line(color = "black")
+  ) +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  scale_y_continuous(labels = scales::comma_format())
+
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/rnaseq/sig_DEG_b172_B73_B73xb172_b172xB73_HISAT2.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+```
+
+76 DEGs
+
+![](images/PCA_RNA_b172_B73_B73xb172_b172xB73.png)
+
+## Mo17, m047, m047xMo17
+
+
+```{r}
+
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromMatrix(countData = cts_cleaned,
+                              colData = coldata,
+                              design= ~NOR)
+
+selection <- coldata %>% filter(genotype %in% c("Mo17","m047","m047xMo17")) %>% pull(sample)
+
+dds <- dds[, colnames(dds) %in% selection]
+
+
+vsd <- vst(dds, blind=TRUE)
+
+# Create PCA
+pcaData <- plotPCA(vsd, intgroup=c("sample", "NOR"), returnData=TRUE)
+
+# Get percentage variation
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+
+
+col <- c("#1b9e77","#d95f02")
+
+ggplot(pcaData, aes(PC1, PC2, color = NOR, label = sample)) +
+  xlab(paste0("PC1: ", percentVar[1], "% variance")) +
+  ylab(paste0("PC2: ", percentVar[2], "% variance")) +
+  ggtitle("PCA gene expression") +
+  theme_bw() +
+  scale_color_manual(values=col) + 
+  geom_text(size = 3) +
+  theme(
+    axis.text.x = element_text(color = "black"),
+    axis.text.y = element_text(color = "black"),
+    axis.ticks = element_line(color = "black")
+  ) +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  scale_y_continuous(labels = scales::comma_format())
+
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/rnaseq/sig_DEG_Mo17_m047_m047xMo17_HISAT2.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+```
+
+
+
+#.
+
+### DEGs heterozygous vs homozygous NOR
+
+#### B73xMo17
+
+```{r}
+
+txi <- readRDS("data/rnaseq/txi.rds")
+
+# Upload the coldata file for all experiment
+coldata <- read.table ("data/rnaseq/coldata.txt", header=T)
+
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromTximport(txi,
+                  colData = coldata,
+                  design = ~ NOR)
+
+# Remove the canonical F1
+dds <- dds[,colnames(dds) %in% c("B73_1","B73_2","B73_3","Mo17_1","Mo17_2","Mo17_3","B73xMo17_1","B73xMo17_2","B73xMo17_3")]
+
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"), alpha = 0.05)
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/rnaseq/DEG_NOR_hom_vs_het_B73xMo17.txt", 
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+```
+
+661 DEGs
+
+##### GO analysis
+
+```{r}
+
+sigDEG <- read.table("data/rnaseq/DEG_NOR_hom_vs_het_B73xMo17.txt", header=T)
+
+lp <- perform_GO(sigDEG$geneID)
+
+lp[[1]]
+
+lp[[2]]
+
+lp[[3]]
+```
+
+![](images/GO_BP_HOM_vs_HET_B73xMo17.png)
+
+![](images/GO_CC_HOM_vs_HET_B73xMo17.png)
+
+![](images/GO_MF_HOM_vs_HET_B73xMo17.png)
+
+
+#### NOR-NILs
+
+```{r}
+
+txi <- readRDS("data/rnaseq/txi.rds")
+
+# Upload the coldata file for all experiment
+coldata <- read.table ("data/rnaseq/coldata.txt", header=T)
+
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromTximport(txi,
+                  colData = coldata,
+                  design = ~ NOR)
+
+# Remove the canonical F1
+dds <- dds[,!colnames(dds) %in% c("B73xMo17_1","B73xMo17_2","B73xMo17_3")]
+
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"), alpha = 0.05)
+
+summary(res)
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/rnaseq/DEG_NOR_hom_vs_het.txt", 
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+```
+
+483 genes are differentially expressed.
+
+
+
+##### Volcano plot
+
+```{r}
+
+EnhancedVolcano(res,
+  lab = rownames(res),
+  x = "log2FoldChange",
+  y = "padj",
+  axisLabSize = 12,
+  xlab = bquote(~ Log[2] ~ Fold ~ Change),
+  ylab = bquote(~ -Log[10] ~ P ~ Value),
+  pCutoff = 0.05,
+  FCcutoff = 2,
+  labSize = 4,
+  title = "",
+  subtitle = "heterozygous vs homozygous",
+  legendPosition = "bottom",
+  legendLabSize = 10,
+  legendIconSize = 4.0,
+  drawConnectors = TRUE,
+  widthConnectors = 0.75
+)
+
+```
+
+Only one gene with log2FC < 2 = Zm00001eb396230 (nas1 - nicotianamine synthase1)
+
+##### GO analysis
+
+```{r}
+
+sigDEG <- read.table("data/rnaseq/DEG_NOR_hom_vs_het.txt", header=T)
+
+lp <- perform_GO(sigDEG$geneID)
+
+lp[[1]]
+
+lp[[2]]
+
+lp[[3]]
+```
+
+
+![](images/GO_BP_HOM_vs_HET.png)
+![](images/GO_CC_HOM_vs_HET.png)
+
+![](images/GO_MF_HOM_vs_HET.png)
+
+#### Overlap backcross NA genes and F1 NA genes
+
+```{r}
+
+sigDEG1 <- read.table("data/rnaseq/DEG_NOR_hom_vs_het_B73xMo17.txt", header=T)
+sigDEG2 <- read.table("data/rnaseq/DEG_NOR_hom_vs_het.txt", header=T)
+
+length(intersect(sigDEG1$geneID, sigDEG2$geneID))
+
+# Calculate probability
+
+require(GeneOverlap)
+
+gs=39091
+
+overlap <-  newGeneOverlap(sigDEG1$geneID,sigDEG2$geneID , genome.size = gs)
+print(testGeneOverlap(overlap))
+
+```
+
+```
+Detailed information about this GeneOverlap object:
+listA size=661, e.g. Zm00001eb000750 Zm00001eb002680 Zm00001eb002690
+listB size=483, e.g. Zm00001eb000590 Zm00001eb000750 Zm00001eb001140
+Intersection size=89, e.g. Zm00001eb000750 Zm00001eb003730 Zm00001eb006830
+Union size=1055, e.g. Zm00001eb000750 Zm00001eb002680 Zm00001eb002690
+Genome size=39091
+# Contingency Table:
+      notA inA
+notB 38036 572
+inB    394  89
+Overlapping p-value=1.1e-64
+Odds ratio=15.0
+Overlap tested using Fisher's exact test (alternative=greater)
+Jaccard Index=0.1
+```
+
+89 overlapping genes
+
+```{r}
+require(RVenn)
+
+set_genes <- list(sigDEG2$geneID, sigDEG1$geneID)
+set_genes <- Venn(set_genes)
+names(set_genes@sets) <- c("NILs", "F1")
+ggvenn(set_genes, fill = c("#BCD35F","#DEAA87")) + theme_void()
+```
+
+![](images/venn_diagram_NIL_pooled_F1_DEGs.png)
+
+#.
+
+#### NOR-NILs without b015 and B73xb015
+
+##### Homozygous vs heterozygous NORs
+
+```{r}
+
+txi <- readRDS("data/rnaseq/txi.rds")
+
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromTximport(txi,
+                  colData = coldata,
+                  design = ~ NOR)
+
+# Remove the canonical F1
+dds <- dds[, !colnames(dds) %in% c("B73xMo17_1", "B73xMo17_2", "B73xMo17_3", "b015_1", "b015_2", "b015_3", "B73xb015_1", "B73xb015_2", "B73xb015_3")]
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"), alpha = 0.05)
+
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/rnaseq/DEGs_wo_b015.txt", 
+            quote=FALSE, row.names=FALSE, sep="\t")
+```
+
+172 genes are differentially expressed.
+
+##### GO analysis
+
+```{r}
+sigDEG <- read.table("data/rnaseq/DEGs_wo_b015.txt", header=T)
+
+lp <- perform_GO(sigDEG$geneID)
+
+lp[[1]]
+lp[[2]]
+lp[[3]]
+```
+
+
+![](images/GO_BP_HOM_vs_HET_wo_b015.png)
+![](images/GO_CC_HOM_vs_HET_wo_b015.png)
+
+![](images/GO_MF_HOM_vs_HET_wo_b015.png)
+
+
+
+
+##### Overlap
+
+```{r}
+
+sigDEG1 <- read.table("data/rnaseq/DEG_NOR_hom_vs_het_B73xMo17.txt", header=T)
+# 661
+sigDEG2 <- read.table("data/rnaseq/DEGs_wo_b015.txt", header=T)
+# 172
+length(intersect(sigDEG1$geneID, sigDEG2$geneID))
+# 71
+
+sigDEG3 <- intersect(sigDEG1$geneID, sigDEG2$geneID)
+
+
+lp <- perform_GO(sigDEG3)
+
+lp[[1]]
+lp[[2]]
+lp[[3]]
+
+```
+
+![](images/GO_BP_HOM_vs_HET_intersect.png)
+
+![](images/GO_MF_HOM_vs_HET_intersect.png)
+
+
+#.
+
+#### Comparison 3 analyses
+
+```{r}
+sigDEG1 <- read.table("data/rnaseq/DEG_NOR_hom_vs_het_B73xMo17.txt", header=T)
+sigDEG2 <- read.table("data/rnaseq/DEG_NOR_hom_vs_het.txt", header=T)
+sigDEG3 <- read.table("data/rnaseq/DEGs_wo_b015.txt", header=T)
+
+intersect <- Reduce(intersect, list(sigDEG1$geneID, sigDEG2$geneID, sigDEG3$geneID))
+# 54 common genes
+
+write.table(intersect, "data/rnaseq/DEG_NOR_hom_vs_het_54_intersect.txt", 
+            quote=FALSE, row.names=FALSE, sep="\t", col.names=F)
+
+# Export list of the 54 genes
+
+lp <- perform_GO(intersect)
+
+lp[[1]]
+lp[[2]]
+lp[[3]] # Nothing
+
+lp <- perform_GO(sigDEG$geneID)
+
+lp[[1]]
+lp[[2]]
+lp[[3]]
+
+```
+
+
+#### Overlap with Li et al 2018 genes
+
+```{r}
+genes_Li_2018_translation_v5_v3 <- read.delim("data/annotations/112_genes_Li_2018_translation_v5_v3.txt", header=FALSE)
+
+intersect_3_analyses <- read.table("data/rnaseq/DEG_NOR_hom_vs_het_54_intersect.txt", header=F)
+
+intersect(genes_Li_2018_translation_v5_v3$V1, intersect_3_analyses$V1)
+
+```
+
+Only one gene found in the intersect: Zm00001eb258190 => 50S ribosomal protein L9
+
+```{r}
+# Upload the coldata file for all experiment
+coldata <- read.table ("data/rnaseq/coldata.txt", header=T)
+
+# Convert variables as factor
+coldata[] <- lapply(coldata, as.factor)
+
+txi <- readRDS("data/rnaseq/txi.rds")
+
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromTximport(txi,
+                  colData = coldata,
+                  design = ~ 1)
+
+plot_gene("Zm00001eb258190")
+```
+
+![](images/expression_Zm00001eb258190.png)
+
+The gene seems downregulated in heterozygous plants from the NOR
+
+
+#### Overlap with Birdseyes et al 2021 genes
+
+```{r}
+
+list_birdseye_2021 <- readRDS("data/annotations/list_58_genes_birdseye_2021.Rds")
+
+intersect_3_analyses <- read.table("data/rnaseq/DEG_NOR_hom_vs_het_54_intersect.txt", header=F)
+
+list_intersect <- intersect(list_birdseye_2021, intersect_3_analyses$V1)
+```
+
+5 genes found
+
+```{r}
+
+for (i in 1:length(list_intersect)){
+print(plot_gene(list_intersect[[i]]))
+}
+```
+The trends is lower expression in NOR heterozygous plants.
+
+
+##### Heatmap Birdseye 2021 genes
+
+```{r}
+txi <- readRDS("data/rnaseq/txi.rds")
+
+# Upload the coldata file for all experiment
+coldata <- read.table ("data/rnaseq/coldata.txt", header=T)
+
+
+txi_subset <- lapply(txi, function(x) {
+  if (is.matrix(x)) x[rownames(x) %in% list_birdseye_2021, ] else x
+})
+
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromTximport(txi_subset,
+                  colData = coldata,
+                  design = ~ NOR)
+
+# Likelihood ratio test
+dds <- DESeq(dds)
+
+mat <- counts(dds, normalized=T)
+
+# Keep only genes with som expression (otherwise, scaling will results in NaN)
+mat_cleaned <- mat[rowSums(mat) != 0,]
+
+# Transpose and z-scaled
+mat.z <- t(apply(mat_cleaned, 1, scale))
+colnames(mat.z) <- coldata$sample
+
+Heatmap(mat.z, cluster_rows = T, cluster_columns = T, 
+        column_labels = colnames(mat.z), name = "Z-score")
+```
+
+
+```{r}
+txi <- readRDS("data/rnaseq/txi.rds")
+
+# Upload the coldata file for all experiment
+coldata <- read.table ("data/rnaseq/coldata.txt", header=T)
+
+
+txi_subset <- lapply(txi, function(x) {
+  if (is.matrix(x)) x[rownames(x) %in% list_birdseye_2021, ] else x
+})
+
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromTximport(txi_subset,
+                  colData = coldata,
+                  design = ~ NOR)
+
+coldata_sub <- coldata %>% filter(genotype %in% c("B73","Mo17","B73xMo17")) 
+
+dds <- dds[, colnames(dds) %in% coldata_sub$sample]
+
+# Likelihood ratio test
+dds <- DESeq(dds)
+
+mat <- counts(dds, normalized=T)
+
+# Keep only genes with som expression (otherwise, scaling will results in NaN)
+mat_cleaned <- mat[rowSums(mat) != 0,]
+
+# Transpose and z-scaled
+mat.z <- t(apply(mat_cleaned, 1, scale))
+colnames(mat.z) <- coldata_sub$sample
+
+Heatmap(mat.z, cluster_rows = T, cluster_columns = T, 
+        column_labels = colnames(mat.z), name = "Z-score")
+```
+
+
+#### Overlap with Pitz et al 2025 genes
+
+```{r}
+
+sigDEG1 <- read.table("data/rnaseq/DEG_NOR_hom_vs_het_B73xMo17.txt", header=T)
+sigDEG2 <- read.table("data/rnaseq/DEG_NOR_hom_vs_het.txt", header=T)
+sigDEG3 <- read.table("data/rnaseq/DEGs_wo_b015.txt", header=T)
+
+intersect <- Reduce(intersect, list(sigDEG1$geneID, sigDEG2$geneID, sigDEG3$geneID))
+
+df_NAG_Pitz_2025_NP <- read.delim("data/annotations/list_NAG_Pitz_2025_NP.txt", stringsAsFactors = T)
+
+intersect(df_NAG_Pitz_2025_NP$gene, sigDEG1$geneID) # 38 overlap
+intersect(df_NAG_Pitz_2025_NP$gene, sigDEG2$geneID) # 14 overlap
+intersect(df_NAG_Pitz_2025_NP$gene, sigDEG3$geneID) # 10 overlaps
+intersect(df_NAG_Pitz_2025_NP$gene, intersect) # 1 overlap
+
+
+
+```
+
+Only one gene found => Zm00001eb246600
+
+
+```{r}
+txi <- readRDS("data/rnaseq/txi.rds")
+
+# Upload the coldata file for all experiment
+coldata <- read.table ("data/rnaseq/coldata.txt", header=T)
+
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromTximport(txi,
+                  colData = coldata,
+                  design = ~ NOR)
+
+
+plot_gene("Zm00001eb246600")
+```
+
+##### Heatmap
+
+```{r}
+txi <- readRDS("data/rnaseq/txi.rds")
+
+# Upload the coldata file for all experiment
+coldata <- read.table ("data/rnaseq/coldata.txt", header=T)
+
+
+txi_subset <- lapply(txi, function(x) {
+  if (is.matrix(x)) x[rownames(x) %in% df_NAG_Pitz_2025_NP$gene, ] else x
+})
+
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromTximport(txi_subset,
+                  colData = coldata,
+                  design = ~ NOR)
+
+# Likelihood ratio test
+dds <- DESeq(dds)
+
+mat <- counts(dds, normalized=T)
+
+# Keep only genes with som expression (otherwise, scaling will results in NaN)
+mat_cleaned <- mat[rowSums(mat) != 0,]
+
+# Transpose and z-scaled
+mat.z <- t(apply(mat_cleaned, 1, scale))
+colnames(mat.z) <- coldata$sample
+
+Heatmap(mat.z, cluster_rows = T, cluster_columns = T, 
+        column_labels = colnames(mat.z), name = "Z-score")
+```
+
+![](images/heatmap_pitz_2025_genes.png)
+Clear clustering of genotypes with Mo17 background vs B73 background, and the F1 clustering apart as it is fully homozygous.
+
+
+
+#.
+
+# sRNA analysis 17-40 nt
+
+## Merge data
+
+Merge all raw read count into one large matrix with samples in columns and sequence in rows. We used a java script that creates a bash command using the unix function `join`. The bash script is then launched and the output files are `merged_dataset.csv` and `merged_dataset_with_header.csv`, the only difference being the added header in the latter.
+
+```{bash, eval=FALSE}
+# Convert underscore in hyphens so the suffix stay in the header
+rename "_" "-" *txt
+
+# specific the absolute path (. for current directory creates a bug). 
+# Don't forget the final slash
+
+# Load java
+module load openjdk/17.0.11_9
+
+directory="/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/sRNA_data/trimmed_fastq/mapped/fasta/collapsed/formated/"
+
+java -jar /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/sRNA_data/scripts/GenerateDatasetJoinShellScript/dist/GenerateDatasetJoinShellScript.jar \
+    -fileEnding txt -directory $directory
+
+# Remove txt suffix that are added in header of the file
+sed -i 's/\.txt//g' header.csv
+
+srun -p medium --time=01:00:00 bash merge_datasets.sh &
+
+```
+
+
+```{bash, eval=FALSE}
+
+# I need to remove the name of the first column (sequence)
+sed -i 's/sequence//' header.csv
+
+# Put back underscores in header
+sed -i 's/-/_/g' header.csv
+
+# Add header
+cat header.csv merged_dataset.csv > cts_with_header.txt
+
+unix2dos cts_with_header.txt
+
+cut -d' ' -f1 merged_dataset.csv > sequences_sRNAs.txt
+
+wc -l sequences_sRNAs.txt
+56668221 sequences_sRNAs.txt
+
+# 56M sRNAs => That will be heavy in R ...
+
+# Reduce by keeping only sequence between 17 and 40
+srun -p medium --time=01:00:00 awk 'length($1) < 41 { print }' merged_dataset.csv > merged_dataset_17_40nt.csv
+
+# Most sRNAs have a row sum of 1, indicating they are present in 
+# only one sample with one read count. 
+# These are not going to help with the analysis so I can discard them
+srun -p medium --time=01:00:00 awk '{x=0;for(i=2;i<=NF;i++)x=x+$i} x>1 {print $0}' merged_dataset_17_40nt.csv > merged_dataset_17_40nt_countmin1.csv
+
+wc -l merged_dataset_17_40nt_countmin1.csv
+17140709 merged_dataset_17_40nt_countmin1.csv
+
+# Still 17M sequences ...
+
+# Remove sRNA with lower than 5 read counts
+srun -p medium --time=01:00:00 awk '{x=0;for(i=2;i<=NF;i++)x=x+$i} x>4 {print $0}' merged_dataset_17_40nt_countmin1.csv > merged_dataset_17_40nt_countmin5.csv
+
+wc -l merged_dataset_17_40nt_countmin5.csv
+4534719 merged_dataset_17_40nt_countmin5.csv
+
+# 4.5M, now it is manageable
+
+cat header.csv merged_dataset_17_40nt_countmin5.csv > merged_dataset_17_40nt_countmin5_with_header.csv
+
+unix2dos merged_dataset_17_40nt_countmin5_with_header.csv
+
+cut -d' ' -f1 merged_dataset_17_40nt_countmin5.csv > sequences_sRNAs_17_40nt_countmin5.txt
+```
+
+Get data in R and generate R objects
+
+```{r}
+
+all_sRNAs_18_40nt <- read.table("data/sequences_sRNAs_17_40nt_countmin5.txt", quote="\"", comment.char="")
+
+make_fasta(vector_sequence = all_sRNAs_18_40nt$V1, path_output = "data/all_sRNAs_18_40nt.fa")
+
+```
+
+## PCA small RNA expression 17-40 nt
+
+```{r}
+# Import the cts matrix (not gene name is now the row name => required)
+cts <- read.table("data/srnaseq/merged_dataset_17_40nt_countmin5_with_header.csv", header=TRUE, row.names=1, check.names = FALSE)
+
+# Create a more compact R object
+saveRDS(cts,"data/srnaseq/cts.Rds")
+
+cts <- readRDS("data/srnaseq/cts.Rds")
+
+# Upload the coldata file
+coldata <- read.table("data/srnaseq/coldata.txt", header=T)
+
+# Convert the variables into factors
+col_names <- names(coldata)
+coldata[,col_names] <- lapply(coldata[,col_names] , factor)
+
+### Check that sample names match in both files
+all(colnames(cts) == coldata$sample)
+
+```
+
+
+```{r}
+# Create a DESeqDataSet object
+dds <- DESeqDataSetFromMatrix(countData = cts,
+                              colData = coldata,
+                              design= ~genotype)
+
+# Variance stabilizing transformation
+vsd <- vst(dds, blind=TRUE)
+
+# Create PCA
+pcaData <- plotPCA(vsd, intgroup=c("sample", "genotype"), returnData=TRUE)
+
+# Get percentage variation
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+
+
+p <- ggplot(pcaData, aes(PC1, PC2, label=genotype, color=genotype)) +  
+  xlab(paste0("PC1: ",percentVar[1],"% variance")) + 
+  ylab(paste0("PC2: ",percentVar[2],"% variance")) +  
+  theme_bw() +  
+  ggtitle("PCA sRNA expression") + 
+  theme(axis.text.x = element_text(color="black"),
+        axis.text.y = element_text(color="black"),
+        axis.ticks = element_line(color = "black")) + 
+  theme(plot.title = element_text(hjust = 0.5))
+
+p + geom_text(size = 3.5)
+
+```
+
+
+![](images/PCR_sRNAseq_samples.png)
+
+
+```{r}
+# Create a DESeqDataSet object
+dds <- DESeqDataSetFromMatrix(countData = cts,
+                              colData = coldata,
+                              design= ~lane)
+
+# Variance stabilizing transformation
+vsd <- vst(dds, blind=TRUE)
+
+# Create PCA
+pcaData <- plotPCA(vsd, intgroup=c("sample", "lane"), returnData=TRUE)
+
+# Get percentage variation
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+
+p <- ggplot(pcaData, aes(PC1, PC2, label=sample, color=lane)) +  
+  xlab(paste0("PC1: ",percentVar[1],"% variance")) + 
+  ylab(paste0("PC2: ",percentVar[2],"% variance")) +  
+  theme_bw() +  
+  ggtitle("PCA sRNA expression") + 
+  theme(axis.text.x = element_text(color="black"),
+        axis.text.y = element_text(color="black"),
+        axis.ticks = element_line(color = "black")) + 
+  theme(plot.title = element_text(hjust = 0.5))
+
+p + geom_text(size = 3)
+
+```
+
+![](images/PCR_sRNAseq_lanes.png)
+
+Lane1 was sequencing on older BGISEQ-500 platform and cluster aparts from lane2 and lane3 (DNBSEQ-G400). It could also be that the library processing was different (done later for lane2 and lane3) although the same kit was used.
+
+The reason is actually due to size selection of the pooled libraries. For each lane, several libraries were pooled and size selected on PAGE gel. Looking at the size distribution of sRNAs across lane, it is clearly a size selection effect and the variance is likely cause by the transfer RNA fragments showing up around 36 nt in lane 1 samples.
+
+
+
+# LRT approach rRFs
+
+Look for non-additively expressed rRFs
+
+## B73, Mo17, B73xMo17
+
+```{r}
+
+cts_rRF_20_24nt_TraPR <- readRDS("data/srnaseq/cts_rRF_20_24nt_TraPR.Rds")
+
+selection <- coldata %>% filter(genotype %in% c("B73","Mo17","B73xMo17")) %>% filter(lane %in% c("lane2","lane3")) %>% pull(sample)
+
+cts_sub <- cts_rRF_20_24nt_TraPR[, selection]
+
+coldata_sub <- coldata %>% filter(sample %in% selection)
+
+all(colnames(cts_sub) == coldata_sub$sample)
+
+dds <- DESeqDataSetFromMatrix(countData = cts_sub,
+                              colData = coldata_sub,
+                              design= ~ genotype)
+
+# Perform differential expression analysis
+dds_lrt <- DESeq(dds, test="LRT", reduced = ~ 1)
+
+# Get results
+res_LRT <- results(dds_lrt)
+
+sigDEG_ID <- as.data.frame(res_LRT) %>% rownames_to_column("geneID") %>% 
+  filter(padj < 0.05) %>% pull(geneID)
+# 159
+
+# Subset DESeqDataSet to only include DEGs only
+dds_subset <- dds[rownames(dds) %in% sigDEG_ID, ]
+
+# Apply rlog transformation to the subsetted DESeqDataSet
+rld <- rlog(dds_subset) #, blind = TRUE)
+
+# Extract the rlog values as a matrix
+rlog_values <- assay(rld)
+
+# If you want the rlog values as a data frame, you can do this:
+rlog_df <- as.data.frame(rlog_values)
+
+# Use the `degPatterns` function from the 'DEGreport' package to show gene clusters across sample groups
+cluster_rlog <- rlog_df[sigDEG_ID, ]
+
+design <- as.data.frame(colData(dds))
+
+design$genotype <- factor(design$genotype,levels = c("B73", "B73xMo17", "Mo17"))
+
+clusters <- degPatterns(cluster_rlog, metadata = design, time = "genotype", col=NULL)
+
+saveRDS(clusters, "data/srnaseq/clusters_B73_Mo17_B73xMo17.Rds")
+
+clusters <- readRDS("data/srnaseq/clusters_B73_Mo17_B73xMo17.Rds")
+
+#cluster_up_het <- clusters$df[clusters$df$cluster==1,]
+
+cluster_down_het <- clusters$df[clusters$df$cluster==2,]
+
+p <- clusters$plot
+p$layers$geom_point$aes_params$alpha <- 0.05
+p$layers$geom_line$aes_params$alpha <- 0.05
+p1 <- p + scale_color_manual(values = "black") + theme(legend.position = "none") + ggtitle("LRT rRF B73_Mo17_B73xMo17") + theme(plot.title = element_text(hjust = 0.5))
+
+ggsave("images/clusters_rRF_B73_Mo17_B73xMo17.png", p1, width = 8, height = 6)
+
+```
+
+![](images/clusters_rRF_B73_Mo17_B73xMo17.png)
+
+## b015, B73, B73xb015
+
+```{r}
+cts_rRF_20_24nt_TraPR <- readRDS("data/srnaseq/cts_rRF_20_24nt_TraPR.Rds")
+
+selection <- coldata %>% filter(genotype %in% c("b015","B73","B73xb015")) %>% filter(lane %in% c("lane2","lane3")) %>% pull(sample)
+
+cts_sub <- cts_rRF_20_24nt_TraPR[, selection]
+
+coldata_sub <- coldata %>% filter(sample %in% selection)
+
+all(colnames(cts_sub) == coldata_sub$sample)
+
+dds <- DESeqDataSetFromMatrix(countData = cts_sub,
+                              colData = coldata_sub,
+                              design= ~ genotype)
+
+# Perform differential expression analysis
+dds_lrt <- DESeq(dds, test="LRT", reduced = ~ 1)
+
+# Get results
+res_LRT <- results(dds_lrt)
+
+sigDEG_ID <- as.data.frame(res_LRT) %>% rownames_to_column("geneID") %>% 
+  filter(padj < 0.05) %>% pull(geneID)
+# 1895 
+
+# Subset DESeqDataSet to only include DEGs only
+dds_subset <- dds[rownames(dds) %in% sigDEG_ID, ]
+
+# Apply rlog transformation to the subsetted DESeqDataSet
+rld <- rlog(dds_subset) #, blind = TRUE)
+
+# Extract the rlog values as a matrix
+rlog_values <- assay(rld)
+
+# If you want the rlog values as a data frame, you can do this:
+rlog_df <- as.data.frame(rlog_values)
+
+# Use the `degPatterns` function from the 'DEGreport' package to show gene clusters across sample groups
+cluster_rlog <- rlog_df[sigDEG_ID, ]
+
+design <- as.data.frame(colData(dds))
+
+design$genotype <- factor(design$genotype,levels = c("B73","B73xb015","b015"))
+
+clusters <- degPatterns(cluster_rlog, metadata = design, time = "genotype", col=NULL)
+
+saveRDS(clusters, "data/srnaseq/clusters_B73_b015_B73xb015.Rds")
+
+clusters <- readRDS("data/srnaseq/clusters_B73_b015_B73xb015.Rds")
+
+#cluster_up_het <- clusters$df[clusters$df$cluster==1,]
+
+cluster_down_het <- clusters$df[clusters$df$cluster==2,]
+
+p <- clusters$plot
+p$layers$geom_point$aes_params$alpha <- 0.05
+p$layers$geom_line$aes_params$alpha <- 0.05
+p1 <- p + scale_color_manual(values = "black") + theme(legend.position = "none") + ggtitle("LRT rRF B73_b015_B73xb015") + theme(plot.title = element_text(hjust = 0.5))
+
+ggsave("images/clusters_rRF_B73_b015_B73xb015.png", p1, width = 8, height = 6)
+```
+
+![](images/clusters_rRF_B73_b015_B73xb015.png)
+
+
+## b131, B73, b131xB73
+
+```{r}
+cts_rRF_20_24nt_TraPR <- readRDS("data/srnaseq/cts_rRF_20_24nt_TraPR.Rds")
+
+selection <- coldata %>% filter(genotype %in% c("b131","B73","b131xB73")) %>% filter(lane %in% c("lane2","lane3")) %>% pull(sample)
+
+cts_sub <- cts_rRF_20_24nt_TraPR[, selection]
+
+coldata_sub <- coldata %>% filter(sample %in% selection)
+
+all(colnames(cts_sub) == coldata_sub$sample)
+
+dds <- DESeqDataSetFromMatrix(countData = cts_sub,
+                              colData = coldata_sub,
+                              design= ~ genotype)
+
+# Perform differential expression analysis
+dds_lrt <- DESeq(dds, test="LRT", reduced = ~ 1)
+
+# Get results
+res_LRT <- results(dds_lrt)
+
+sigDEG_ID <- as.data.frame(res_LRT) %>% rownames_to_column("geneID") %>% 
+  filter(padj < 0.05) %>% pull(geneID)
+# 115
+
+# Subset DESeqDataSet to only include DEGs only
+dds_subset <- dds[rownames(dds) %in% sigDEG_ID, ]
+
+# Apply rlog transformation to the subsetted DESeqDataSet
+rld <- rlog(dds_subset) #, blind = TRUE)
+
+# Extract the rlog values as a matrix
+rlog_values <- assay(rld)
+
+# If you want the rlog values as a data frame, you can do this:
+rlog_df <- as.data.frame(rlog_values)
+
+# Use the `degPatterns` function from the 'DEGreport' package to show gene clusters across sample groups
+cluster_rlog <- rlog_df[sigDEG_ID, ]
+
+design <- as.data.frame(colData(dds))
+
+design$genotype <- factor(design$genotype,levels = c("b131","b131xB73","B73"))
+
+clusters <- degPatterns(cluster_rlog, metadata = design, time = "genotype", col=NULL)
+
+saveRDS(clusters, "data/srnaseq/clusters_b131_b131xB73_B73.Rds")
+
+clusters <- readRDS("data/srnaseq/clusters_b131_b131xB73_B73.Rds")
+
+#cluster_up_het <- clusters$df[clusters$df$cluster==1,]
+
+#cluster_down_het <- clusters$df[clusters$df$cluster==2,]
+
+p <- clusters$plot
+p$layers$geom_point$aes_params$alpha <- 0.05
+p$layers$geom_line$aes_params$alpha <- 0.05
+p1 <- p + scale_color_manual(values = "black") + theme(legend.position = "none") + ggtitle("LRT rRF b131_b131xB73_B73") + theme(plot.title = element_text(hjust = 0.5))
+
+ggsave("images/clusters_rRF_b131_b131xB73_B73.png", p1, width = 8, height = 6)
+```
+
+![](images/clusters_rRF_b131_b131xB73_B73.png)
+
+
+
+## b172, B73, B73xb172
+
+
+```{r}
+cts_rRF_20_24nt_TraPR <- readRDS("data/srnaseq/cts_rRF_20_24nt_TraPR.Rds")
+
+selection <- coldata %>% filter(genotype %in% c("b172","B73","B73xb172")) %>% filter(lane %in% c("lane2","lane3")) %>% pull(sample)
+
+cts_sub <- cts_rRF_20_24nt_TraPR[, selection]
+
+coldata_sub <- coldata %>% filter(sample %in% selection)
+
+all(colnames(cts_sub) == coldata_sub$sample)
+
+dds <- DESeqDataSetFromMatrix(countData = cts_sub,
+                              colData = coldata_sub,
+                              design= ~ genotype)
+
+# Perform differential expression analysis
+dds_lrt <- DESeq(dds, test="LRT", reduced = ~ 1)
+
+# Get results
+res_LRT <- results(dds_lrt)
+
+sigDEG_ID <- as.data.frame(res_LRT) %>% rownames_to_column("geneID") %>% 
+  filter(padj < 0.05) %>% pull(geneID)
+# 176
+
+# Subset DESeqDataSet to only include DEGs only
+dds_subset <- dds[rownames(dds) %in% sigDEG_ID, ]
+
+# Apply rlog transformation to the subsetted DESeqDataSet
+rld <- rlog(dds_subset) #, blind = TRUE)
+
+# Extract the rlog values as a matrix
+rlog_values <- assay(rld)
+
+# If you want the rlog values as a data frame, you can do this:
+rlog_df <- as.data.frame(rlog_values)
+
+# Use the `degPatterns` function from the 'DEGreport' package to show gene clusters across sample groups
+cluster_rlog <- rlog_df[sigDEG_ID, ]
+
+design <- as.data.frame(colData(dds))
+
+design$genotype <- factor(design$genotype,levels =c("B73","B73xb172", "b172"))
+
+clusters <- degPatterns(cluster_rlog, metadata = design, time = "genotype", col=NULL)
+
+saveRDS(clusters, "data/srnaseq/clusters_B73_B73xb172_b172.Rds")
+
+clusters <- readRDS("data/srnaseq/clusters_B73_B73xb172_b172.Rds")
+
+#cluster_up_het <- clusters$df[clusters$df$cluster==1,]
+
+#cluster_down_het <- clusters$df[clusters$df$cluster==2,]
+
+p <- clusters$plot
+p$layers$geom_point$aes_params$alpha <- 0.05
+p$layers$geom_line$aes_params$alpha <- 0.05
+p1 <- p + scale_color_manual(values = "black") + theme(legend.position = "none") + ggtitle("LRT rRF B73_B73xb172_b172") + theme(plot.title = element_text(hjust = 0.5))
+
+ggsave("images/clusters_rRF_B73_B73xb172_b172.png", p1, width = 8, height = 6)
+```
+
+![](images/clusters_rRF_B73_B73xb172_b172.png)
+
+## b172, B73, b172xB73
+
+```{r}
+cts_rRF_20_24nt_TraPR <- readRDS("data/srnaseq/cts_rRF_20_24nt_TraPR.Rds")
+
+selection <- coldata %>% filter(genotype %in% c("b172","B73","b172xB73")) %>% filter(lane %in% c("lane2","lane3")) %>% pull(sample)
+
+cts_sub <- cts_rRF_20_24nt_TraPR[, selection]
+
+coldata_sub <- coldata %>% filter(sample %in% selection)
+
+all(colnames(cts_sub) == coldata_sub$sample)
+
+dds <- DESeqDataSetFromMatrix(countData = cts_sub,
+                              colData = coldata_sub,
+                              design= ~ genotype)
+
+# Perform differential expression analysis
+dds_lrt <- DESeq(dds, test="LRT", reduced = ~ 1)
+
+# Get results
+res_LRT <- results(dds_lrt)
+
+sigDEG_ID <- as.data.frame(res_LRT) %>% rownames_to_column("geneID") %>% 
+  filter(padj < 0.05) %>% pull(geneID)
+# 150
+
+# Subset DESeqDataSet to only include DEGs only
+dds_subset <- dds[rownames(dds) %in% sigDEG_ID, ]
+
+# Apply rlog transformation to the subsetted DESeqDataSet
+rld <- rlog(dds_subset) #, blind = TRUE)
+
+# Extract the rlog values as a matrix
+rlog_values <- assay(rld)
+
+# If you want the rlog values as a data frame, you can do this:
+rlog_df <- as.data.frame(rlog_values)
+
+# Use the `degPatterns` function from the 'DEGreport' package to show gene clusters across sample groups
+cluster_rlog <- rlog_df[sigDEG_ID, ]
+
+design <- as.data.frame(colData(dds))
+
+design$genotype <- factor(design$genotype,levels =c("b172","b172xB73", "B73"))
+
+clusters <- degPatterns(cluster_rlog, metadata = design, time = "genotype", col=NULL)
+
+saveRDS(clusters, "data/srnaseq/clusters_b172_b172xB73_B73.Rds")
+
+clusters <- readRDS("data/srnaseq/clusters_b172_b172xB73_B73.Rds")
+
+#cluster_up_het <- clusters$df[clusters$df$cluster==1,]
+
+#cluster_down_het <- clusters$df[clusters$df$cluster==2,]
+
+p <- clusters$plot
+p$layers$geom_point$aes_params$alpha <- 0.05
+p$layers$geom_line$aes_params$alpha <- 0.05
+p1 <- p + scale_color_manual(values = "black") + theme(legend.position = "none") + ggtitle("LRT rRF b172_b172xB73_B73") + theme(plot.title = element_text(hjust = 0.5))
+
+ggsave("images/clusters_rRF_b172_b172xB73_B73.png", p1, width = 8, height = 6)
+
+```
+
+![](images/clusters_rRF_b172_b172xB73_B73.png)
+
+## Mo17, m047, m047xMo17
+
+
+```{r}
+cts_rRF_20_24nt_TraPR <- readRDS("data/srnaseq/cts_rRF_20_24nt_TraPR.Rds")
+
+selection <- coldata %>% filter(genotype %in% c("Mo17","m047","m047xMo17")) %>% filter(lane %in% c("lane2","lane3")) %>% pull(sample)
+
+cts_sub <- cts_rRF_20_24nt_TraPR[, selection]
+
+coldata_sub <- coldata %>% filter(sample %in% selection)
+
+all(colnames(cts_sub) == coldata_sub$sample)
+
+dds <- DESeqDataSetFromMatrix(countData = cts_sub,
+                              colData = coldata_sub,
+                              design= ~ genotype)
+
+# Perform differential expression analysis
+dds_lrt <- DESeq(dds, test="LRT", reduced = ~ 1)
+
+# Get results
+res_LRT <- results(dds_lrt)
+
+sigDEG_ID <- as.data.frame(res_LRT) %>% rownames_to_column("geneID") %>% 
+  filter(padj < 0.05) %>% pull(geneID)
+# 116
+
+# Subset DESeqDataSet to only include DEGs only
+dds_subset <- dds[rownames(dds) %in% sigDEG_ID, ]
+
+# Apply rlog transformation to the subsetted DESeqDataSet
+rld <- rlog(dds_subset) #, blind = TRUE)
+
+# Extract the rlog values as a matrix
+rlog_values <- assay(rld)
+
+# If you want the rlog values as a data frame, you can do this:
+rlog_df <- as.data.frame(rlog_values)
+
+# Use the `degPatterns` function from the 'DEGreport' package to show gene clusters across sample groups
+cluster_rlog <- rlog_df[sigDEG_ID, ]
+
+design <- as.data.frame(colData(dds))
+
+design$genotype <- factor(design$genotype,levels =c("m047","m047xMo17", "Mo17"))
+
+clusters <- degPatterns(cluster_rlog, metadata = design, time = "genotype", col=NULL)
+
+saveRDS(clusters, "data/srnaseq/clusters_m047_m047xMo17_Mo17.Rds")
+
+clusters <- readRDS("data/srnaseq/clusters_m047_m047xMo17_Mo17.Rds")
+
+#cluster_up_het <- clusters$df[clusters$df$cluster==1,]
+
+#cluster_down_het <- clusters$df[clusters$df$cluster==2,]
+
+p <- clusters$plot
+p$layers$geom_point$aes_params$alpha <- 0.05
+p$layers$geom_line$aes_params$alpha <- 0.05
+p1 <- p + scale_color_manual(values = "black") + theme(legend.position = "none") + ggtitle("LRT rRF m047_m047xMo17_Mo17") + theme(plot.title = element_text(hjust = 0.5))
+
+ggsave("images/clusters_rRF_m047_m047xMo17_Mo17.png", p1, width = 8, height = 6)
+
+```
+
+![](images/clusters_rRF_m047_m047xMo17_Mo17.png)
+
+
+
+
+
+
+
+
+## Het vs Hom
+
+```{r}
+
+dds <- DESeqDataSetFromMatrix(countData = cts_rRF_20_24nt_TraPR,
+                              colData = coldata,
+                              design= ~ NOR)
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+summary(res)
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/srnaseq/sig_sRNA_het_vs_hom.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+
+```
+
+0 sRNAs
+
+```{r}
+EnhancedVolcano(res,
+  lab = rownames(res),
+  x = "log2FoldChange",
+  y = "padj",
+  axisLabSize = 12,
+  xlab = bquote(~ Log[2] ~ Fold ~ Change),
+  ylab = bquote(~ -Log[10] ~ P ~ Value),
+  pCutoff = 0.05,
+  FCcutoff = 2,
+  labSize = 4,
+  title = "",
+  subtitle = "DE sRNAs Het vs Hom",
+  legendPosition = "bottom",
+  legendLabSize = 10,
+  legendIconSize = 4.0,
+  drawConnectors = TRUE,
+  widthConnectors = 0.75
+)
+```
+
+
+## Het vs Hom lane 1
+
+```{r}
+
+selection <- coldata %>% filter(lane == "lane1") %>% pull(sample)
+
+cts_sub <- cts_rRF_20_24nt_TraPR[,selection]
+
+coldata_sub <- coldata %>% filter(sample %in% selection) 
+
+dds <- DESeqDataSetFromMatrix(countData = cts_sub,
+                              colData = coldata_sub,
+                              design= ~ NOR)
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+summary(res)
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/srnaseq/sig_sRNA_het_vs_hom_lane1.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+
+```
+
+0 sRNAs
+
+
+
+
+## Het vs Hom lane 2
+
+```{r}
+
+selection <- coldata %>% filter(lane == "lane2") %>% pull(sample)
+
+cts_sub <- cts_rRF_20_24nt_TraPR[,selection]
+
+coldata_sub <- coldata %>% filter(sample %in% selection) 
+
+dds <- DESeqDataSetFromMatrix(countData = cts_sub,
+                              colData = coldata_sub,
+                              design= ~ NOR)
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+summary(res)
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/srnaseq/sig_sRNA_het_vs_hom_lane2.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+
+```
+
+
+## Het vs Hom lane 3
+
+```{r}
+
+selection <- coldata %>% filter(lane == "lane3") %>% pull(sample)
+
+cts_sub <- cts_rRF_20_24nt_TraPR[,selection]
+
+coldata_sub <- coldata %>% filter(sample %in% selection) 
+
+dds <- DESeqDataSetFromMatrix(countData = cts_sub,
+                              colData = coldata_sub,
+                              design= ~ NOR)
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+summary(res)
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/srnaseq/sig_sRNA_het_vs_hom_lane3.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+
+```
+
+26 DE
+
+```{r}
+EnhancedVolcano(res,
+  lab = rownames(res),
+  x = "log2FoldChange",
+  y = "padj",
+  axisLabSize = 12,
+  xlab = bquote(~ Log[2] ~ Fold ~ Change),
+  ylab = bquote(~ -Log[10] ~ P ~ Value),
+  pCutoff = 0.05,
+  FCcutoff = 2,
+  labSize = 4,
+  title = "",
+  subtitle = "DE sRNAs Het vs Hom",
+  legendPosition = "bottom",
+  legendLabSize = 10,
+  legendIconSize = 4.0,
+  drawConnectors = TRUE,
+  widthConnectors = 0.75
+)
+```
+
+
+
+# NA analysis rRFs
+
+Identify sRNAs that are differentially expressed and found in the TraPR data
+
+```{r}
+cts <- readRDS("data/srnaseq/cts_no_b131xB73_rep1.Rds")
+
+# Upload the coldata file
+coldata <- readRDS("data/srnaseq/coldata_no_b131xB73_rep1.Rds")
+
+df_rRFs <- fasta_to_df("data/srnaseq/unitas/fasta/unitas.rRNA.fas")
+
+cts_rRF <- cts[df_rRFs$sequence,]
+# 887k sequences
+
+seq_rRFs <- rownames(cts_rRF)
+seq_rRFs_20_24nt <- seq_rRFs[nchar(seq_rRFs)>19 & nchar(seq_rRFs)<25]
+
+cts_rRF_20_24nt <- cts_rRF[seq_rRFs_20_24nt,]
+# 236k
+
+# Keep only sRNAs found in the TraPR dataset
+sequences_trapr <- read.table("data/trapr/sequences_trapr.txt", quote="\"", comment.char="")
+
+idx <- rownames(cts_rRF_20_24nt) %in% sequences_trapr$V1
+
+cts_rRF_20_24nt_TraPR <- cts_rRF_20_24nt[idx,]
+
+saveRDS(cts_rRF_20_24nt_TraPR, "data/srnaseq/cts_rRF_20_24nt_TraPR.Rds")
+
+```
+
+We end up with 47,125 20-24nt sRNAs annotated as rRFs and found in TraPR data.
+
+
+## B73, Mo17, B73xMo17
+
+```{r}
+
+cts_rRF_20_24nt_TraPR <- readRDS("data/srnaseq/cts_rRF_20_24nt_TraPR.Rds")
+coldata <- readRDS("data/srnaseq/coldata_no_b131xB73_rep1.Rds")
+
+selection <- coldata %>% filter(genotype %in% c("B73","Mo17","B73xMo17")) %>% pull(sample)
+
+cts_sub <- cts_rRF_20_24nt_TraPR[, selection]
+
+coldata_sub <- coldata %>% filter(sample %in% selection)
+
+all(colnames(cts_sub) == coldata_sub$sample)
+
+dds <- DESeqDataSetFromMatrix(countData = cts_sub,
+                              colData = coldata_sub,
+                              design= ~ NOR)
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+summary(res)
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/srnaseq/sig_sRNA_B73_Mo17_F1.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+```
+
+8 sRNAs are DE
+
+```{r}
+EnhancedVolcano(res,
+  lab = rownames(res),
+  x = "log2FoldChange",
+  y = "padj",
+  axisLabSize = 12,
+  xlab = bquote(~ Log[2] ~ Fold ~ Change),
+  ylab = bquote(~ -Log[10] ~ P ~ Value),
+  pCutoff = 0.05,
+  FCcutoff = 2,
+  labSize = 4,
+  title = "",
+  subtitle = "DE sRNAs Het vs Hom",
+  legendPosition = "bottom",
+  legendLabSize = 10,
+  legendIconSize = 4.0,
+  drawConnectors = TRUE,
+  widthConnectors = 0.75
+)
+```
+
+
+## b015, B73, B73xb015
+
+```{r}
+
+selection <- coldata %>% filter(genotype %in% c("b015","B73","B73xb015")) %>% pull(sample)
+
+cts_sub <- cts_rRF_20_24nt_TraPR[,selection]
+
+coldata_sub <- coldata %>% filter(sample %in% selection) 
+
+dds <- DESeqDataSetFromMatrix(countData = cts_sub,
+                              colData = coldata_sub,
+                              design= ~ NOR)
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+summary(res)
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/srnaseq/sig_sRNA_B73_b015_B73xb015.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+
+```
+
+
+2 sRNAs are DE
+
+```{r}
+EnhancedVolcano(res,
+  lab = rownames(res),
+  x = "log2FoldChange",
+  y = "padj",
+  axisLabSize = 12,
+  xlab = bquote(~ Log[2] ~ Fold ~ Change),
+  ylab = bquote(~ -Log[10] ~ P ~ Value),
+  pCutoff = 0.05,
+  FCcutoff = 2,
+  labSize = 4,
+  title = "",
+  subtitle = "DE sRNAs Het vs Hom",
+  legendPosition = "bottom",
+  legendLabSize = 10,
+  legendIconSize = 4.0,
+  drawConnectors = TRUE,
+  widthConnectors = 0.75
+)
+```
+
+## b131, B73, b131xB73
+
+```{r}
+
+selection <- coldata %>% filter(genotype %in% c("b131","B73","b131xB73")) %>% pull(sample)
+
+cts_sub <- cts_rRF_20_24nt_TraPR[,selection]
+
+coldata_sub <- coldata %>% filter(sample %in% selection) 
+
+dds <- DESeqDataSetFromMatrix(countData = cts_sub,
+                              colData = coldata_sub,
+                              design= ~ NOR)
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+summary(res)
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/srnaseq/sig_sRNA_B73_b131_b131xB73.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+
+```
+
+
+0 DE sRNAs
+
+```{r}
+EnhancedVolcano(res,
+  lab = rownames(res),
+  x = "log2FoldChange",
+  y = "padj",
+  axisLabSize = 12,
+  xlab = bquote(~ Log[2] ~ Fold ~ Change),
+  ylab = bquote(~ -Log[10] ~ P ~ Value),
+  pCutoff = 0.05,
+  FCcutoff = 2,
+  labSize = 4,
+  title = "",
+  subtitle = "DE sRNAs Het vs Hom",
+  legendPosition = "bottom",
+  legendLabSize = 10,
+  legendIconSize = 4.0,
+  drawConnectors = TRUE,
+  widthConnectors = 0.75
+)
+```
+
+
+## b172, B73, b172xB73
+
+```{r}
+
+selection <- coldata %>% filter(genotype %in% c("b172","B73","b172xB73")) %>% pull(sample)
+
+cts_sub <- cts_rRF_20_24nt_TraPR[,selection]
+
+coldata_sub <- coldata %>% filter(sample %in% selection) 
+
+dds <- DESeqDataSetFromMatrix(countData = cts_sub,
+                              colData = coldata_sub,
+                              design= ~ NOR)
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+summary(res)
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/srnaseq/sig_sRNA_b172_B73_b172xB73.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+
+```
+
+
+2 DE sRNAs
+
+```{r}
+EnhancedVolcano(res,
+  lab = rownames(res),
+  x = "log2FoldChange",
+  y = "padj",
+  axisLabSize = 12,
+  xlab = bquote(~ Log[2] ~ Fold ~ Change),
+  ylab = bquote(~ -Log[10] ~ P ~ Value),
+  pCutoff = 0.05,
+  FCcutoff = 2,
+  labSize = 4,
+  title = "",
+  subtitle = "DE sRNAs Het vs Hom",
+  legendPosition = "bottom",
+  legendLabSize = 10,
+  legendIconSize = 4.0,
+  drawConnectors = TRUE,
+  widthConnectors = 0.75
+)
+```
+
+## b172, B73, B73xb172
+
+```{r}
+
+selection <- coldata %>% filter(genotype %in% c("b172","B73","B73xb172")) %>% pull(sample)
+
+cts_sub <- cts_rRF_20_24nt_TraPR[,selection]
+
+coldata_sub <- coldata %>% filter(sample %in% selection) 
+
+dds <- DESeqDataSetFromMatrix(countData = cts_sub,
+                              colData = coldata_sub,
+                              design= ~ NOR)
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+summary(res)
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/srnaseq/sig_sRNA_b172_B73_B73xb172.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+
+```
+
+
+0 DE sRNAs
+
+```{r}
+EnhancedVolcano(res,
+  lab = rownames(res),
+  x = "log2FoldChange",
+  y = "padj",
+  axisLabSize = 12,
+  xlab = bquote(~ Log[2] ~ Fold ~ Change),
+  ylab = bquote(~ -Log[10] ~ P ~ Value),
+  pCutoff = 0.05,
+  FCcutoff = 2,
+  labSize = 4,
+  title = "",
+  subtitle = "DE sRNAs Het vs Hom",
+  legendPosition = "bottom",
+  legendLabSize = 10,
+  legendIconSize = 4.0,
+  drawConnectors = TRUE,
+  widthConnectors = 0.75
+)
+```
+
+
+
+## b172, B73, B73xb172, b172xB73
+
+```{r}
+
+selection <- coldata %>% filter(genotype %in% c("b172","B73","B73xb172","b172xB73")) %>% pull(sample)
+
+cts_sub <- cts_rRF_20_24nt_TraPR[,selection]
+
+coldata_sub <- coldata %>% filter(sample %in% selection) 
+
+dds <- DESeqDataSetFromMatrix(countData = cts_sub,
+                              colData = coldata_sub,
+                              design= ~ NOR)
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+summary(res)
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/srnaseq/sig_sRNA_b172_B73_B73xb172_b172xB73.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+
+```
+
+21 DE sRNAs
+
+```{r}
+EnhancedVolcano(res,
+  lab = rownames(res),
+  x = "log2FoldChange",
+  y = "padj",
+  axisLabSize = 12,
+  xlab = bquote(~ Log[2] ~ Fold ~ Change),
+  ylab = bquote(~ -Log[10] ~ P ~ Value),
+  pCutoff = 0.05,
+  FCcutoff = 2,
+  labSize = 4,
+  title = "",
+  subtitle = "DE sRNAs Het vs Hom",
+  legendPosition = "bottom",
+  legendLabSize = 10,
+  legendIconSize = 4.0,
+  drawConnectors = TRUE,
+  widthConnectors = 0.75
+)
+```
+
+## Mo17, m047, m047xMo17
+
+```{r}
+
+selection <- coldata %>% filter(genotype %in% c("Mo17","m047","m047xMo17")) %>% pull(sample)
+
+cts_sub <- cts_rRF_20_24nt_TraPR[,selection]
+
+coldata_sub <- coldata %>% filter(sample %in% selection) 
+
+dds <- DESeqDataSetFromMatrix(countData = cts_sub,
+                              colData = coldata_sub,
+                              design= ~ NOR)
+
+# Perform differential expression analysis
+dds <- DESeq(dds)
+
+# Create a DESeqResults object
+res <- results(dds, contrast = c("NOR","heterozygous","homozygous"))
+
+summary(res)
+
+DEG <- as.data.frame(res) %>% rownames_to_column("geneID")
+
+sigDEG <- as.data.frame(res) %>% rownames_to_column("geneID") %>% filter(padj < 0.05)
+
+write.table(sigDEG, "data/srnaseq/sig_sRNA_Mo17_m047_m047xMo17.txt",
+            quote=FALSE, row.names=FALSE, sep="\t")
+
+
+```
+
+0 DE sRNAs
+
+```{r}
+EnhancedVolcano(res,
+  lab = rownames(res),
+  x = "log2FoldChange",
+  y = "padj",
+  axisLabSize = 12,
+  xlab = bquote(~ Log[2] ~ Fold ~ Change),
+  ylab = bquote(~ -Log[10] ~ P ~ Value),
+  pCutoff = 0.05,
+  FCcutoff = 2,
+  labSize = 4,
+  title = "",
+  subtitle = "DE sRNAs Het vs Hom",
+  legendPosition = "bottom",
+  legendLabSize = 10,
+  legendIconSize = 4.0,
+  drawConnectors = TRUE,
+  widthConnectors = 0.75
+)
+```
+
+
+
+
+
+#.
+
+## Cleaveland run with all isoforms
+
+#### Summary density files
+
+```
+head -n 12 *_dd.txt
+==> B73.trimmed.fa_dd.txt <==
+# CleaveLand4 degradome density
+# Thu Sep 24 11:55:55 CEST 2026
+# Degradome Reads:B73.trimmed.fa
+# Transcriptome:Zm-B73-REFERENCE-NAM-5.0_Zm00001eb.1.cdna.fa
+# TranscriptomeCharacters:131706600
+# Mean Degradome Read Size:27
+# Estimated effective Transcriptome Size:129748047
+# Category 0:38314
+# Category 1:40967
+# Category 2:2164938
+# Category 3:1304484
+# Category 4:4570551
+
+==> B73xMo17.trimmed.fa_dd.txt <==
+# CleaveLand4 degradome density
+# Thu Sep 24 13:27:48 CEST 2026
+# Degradome Reads:B73xMo17.trimmed.fa
+# Transcriptome:Zm-B73-REFERENCE-NAM-5.0_Zm00001eb.1.cdna.fa
+# TranscriptomeCharacters:131706600
+# Mean Degradome Read Size:27
+# Estimated effective Transcriptome Size:129748047
+# Category 0:37731
+# Category 1:44325
+# Category 2:1928714
+# Category 3:1114587
+# Category 4:4110400
+
+==> Mo17.trimmed.fa_dd.txt <==
+# CleaveLand4 degradome density
+# Thu Sep 24 13:44:53 CEST 2026
+# Degradome Reads:Mo17.trimmed.fa
+# Transcriptome:Zm-B73-REFERENCE-NAM-5.0_Zm00001eb.1.cdna.fa
+# TranscriptomeCharacters:131706600
+# Mean Degradome Read Size:27
+# Estimated effective Transcriptome Size:129748047
+# Category 0:33605
+# Category 1:42772
+# Category 2:1540436
+# Category 3:783302
+# Category 4:3639270
+
+==> b131.trimmed.fa_dd.txt <==
+# CleaveLand4 degradome density
+# Thu Sep 24 14:02:24 CEST 2026
+# Degradome Reads:b131.trimmed.fa
+# Transcriptome:Zm-B73-REFERENCE-NAM-5.0_Zm00001eb.1.cdna.fa
+# TranscriptomeCharacters:131706600
+# Mean Degradome Read Size:27
+# Estimated effective Transcriptome Size:129748047
+# Category 0:36471
+# Category 1:43660
+# Category 2:1974305
+# Category 3:1133554
+# Category 4:4256311
+
+==> b131xB73.trimmed.fa_dd.txt <==
+# CleaveLand4 degradome density
+# Thu Sep 24 14:20:49 CEST 2026
+# Degradome Reads:b131xB73.trimmed.fa
+# Transcriptome:Zm-B73-REFERENCE-NAM-5.0_Zm00001eb.1.cdna.fa
+# TranscriptomeCharacters:131706600
+# Mean Degradome Read Size:27
+# Estimated effective Transcriptome Size:129748047
+# Category 0:32660
+# Category 1:39048
+# Category 2:1465507
+# Category 3:739281
+# Category 4:3668665
+
+
+```
+
+
+| Peak   category | B73       | Mo17      | B73xMo17  | b131      | b131xB73  |
+|-----------------|-----------|-----------|-----------|-----------|-----------|
+| 0               | 38,314    | 33,605    | 37,731    | 36,471    | 32,660    |
+| 1               | 40,967    | 42,772    | 44,325    | 43,660    | 39,048    |
+| 2               | 2,164,938 | 1,540,436 | 1,928,714 | 1,974,305 | 1,465,507 |
+| 3               | 1,304,484 | 783,302   | 1,114,587 | 1,133,554 | 739,281   |
+| 4               | 4,570,551 | 3,639,270 | 4,110,400 | 4,256,311 | 3,668,665 |
+
+
+The numbers are quite similar across samples.
+
+
+Cleanup degradome pdf not fitting the criteria
+
+```{r}
+genotypes <- c("B73","Mo17","B73xMo17","b131","b131xB73")
+
+for (i in 1:5){
+ sample <-   genotypes[i]
+ path_file <- list_cleaveland[[sample]]["Tplot_file_path"]
+ name_output <- paste("data/degradome/cleaveland_output/",sample,".txt", sep="")
+ write(path_file$Tplot_file_path, name_output)
+}
+```
+
+
+```{bash, eval=FALSE}
+dos2unix *txt
+
+for i in *txt; do
+mkdir rRF_21nt_TraPR_cDNA_mapped/plots_${i%%.*}
+done
+
+for i in *txt; do
+  echo "Processing $i"
+  while read j; do 
+    cp $j rRF_21nt_TraPR_cDNA_mapped/plots_${i%%.*}
+  done < $i
+done
+
+```
+
