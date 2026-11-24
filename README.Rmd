@@ -96,6 +96,7 @@ library(VennDiagram)
 library(grid)
 library(patchwork)
 library(corrplot)
+library(chromoMap)
 
 # Statistics for agronomy (https://cran.r-project.org/web/packages/agricolae/agricolae.pdf)
 library(agricolae)
@@ -256,7 +257,7 @@ perform_GO <- function(list_genes){
 }
 
 
-plot_gene <- function(geneID) {
+plot_gene <- function(geneID, dds=dds) {
   
   data <- plotCounts(dds,
     gene = geneID, intgroup = "genotype",
@@ -341,14 +342,47 @@ plot_nucleotide_composition <- function(seq_list, title="Nucleotide Composition 
     )
 }
 
+
+plot_srna_expression <- function(sequence, df=df_RPM_long) {
+  
+  sub_df <- df %>% filter(sequence==!!sequence)
+  
+  sub_df <- reorder_samples(sub_df)
+  
+  p <- ggplot(sub_df, aes(x = genotype, y = RPM)) +
+    stat_summary(fun.y = mean, geom = "bar", position = "dodge") +
+    stat_summary(fun.data = mean_se, geom = "errorbar", position = "dodge") +
+    geom_point(aes(x = genotype), shape = 19, position = position_jitterdodge()) +
+    scale_fill_manual(values=col) +
+    theme_light() +
+    ylab("RPM") +
+    ggtitle(sequence) +
+    theme(
+      axis.text.x = element_text(color = "black"),
+      axis.text.y = element_text(color = "black"),
+      axis.ticks = element_line(color = "black")
+    ) +
+    theme(plot.title = element_text(hjust = 0.5)) +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1)) 
+  
+    return(p)
+}
+
+plot_srna_expression("TGGATGTGAGTTCACCGGAGG")
+
+
 ```
+
+
+
+
 
 
 
 # B73 and Mo17 NOR characterization
 
 
-## rDNA subunits annotation
+## rRNA annotation with barrnap
 
 barrnap (v0.9) used in 2026 for annotation in plant https://www.nature.com/articles/s41597-026-07134-1#Abs1q
 
@@ -463,8 +497,6 @@ echo -e "chr6\t16737500\t23875000" > NOR.bed
 
 
 ```{r}
-library(chromoMap)
-
 chr <- c("chr6")
 start <- c("1")
 end <- c("181357234")
@@ -875,7 +907,6 @@ echo -e "chr6\t31600000\t34720000" > RegionA_B73_T2T.bed
 
 
 ```{r}
-library(chromoMap)
 
 chr <- c("chr6")
 start <- c("1")
@@ -1053,7 +1084,6 @@ cat NOR_Mo17_cluster* > NOR_Mo17_clusters.bed
 
 
 ```{r}
-library(chromoMap)
 
 chr <- c("chr6")
 start <- c("1")
@@ -1112,6 +1142,559 @@ bowtie -x Mo17_CAU_2 -a -v 0 -c CTTGAAAATCCGGAGGACCGAATT > /dev/null
 # reads that failed to align: 1 (100.00%)
 No alignments
 
+```
+
+# rRNA annotation with infernal
+
+I notice the the rRNA annotation from barrnap are showing a 25S unit that overlap with the 5.8S. It is unexpected.
+
+Check documentation: https://eddylab.org/infernal/Userguide.pdf
+
+18S (RF01960)
+5.8S (RF00002)
+25S/28S (RF02543)
+
+```{bash, eval=FALSE}
+
+# Install infernal (v1.1.5)
+conda create -n infernal -c bioconda -c conda-forge 
+
+source activate infernal
+
+conda install bioconda::infernal
+
+cd ~/Rfam
+
+# Get Rcpam database from the website (version 15.1)
+# https://ftp.ebi.ac.uk/pub/databases/Rfam/CURRENT/
+# 	Rfam.cm.gz
+# Release 15.1
+wget https://ftp.ebi.ac.uk/pub/databases/Rfam/CURRENT/Rfam.cm.gz
+gunzip Rfam.cm.gz
+
+# Get only models for 18S, 5.8S, 25S, and 5S
+cmfetch -f Rfam.cm <(printf "RF01960") > rDNA_18S.cm
+cmfetch -f Rfam.cm <(printf "RF00002") > rDNA_5_8S.cm
+cmfetch -f Rfam.cm <(printf "RF02543") > rDNA_25S.cm
+cmfetch -f Rfam.cm <(printf "RF00001") > rDNA_5S.cm
+
+cmpress rDNA_18S.cm
+cmpress rDNA_5_8S.cm
+cmpress rDNA_25S.cm
+cmpress rDNA_5S.cm
+
+# cmfetch -f Rfam.cm <(printf "RF01960\nRF00002\nRF02543\n") > rDNA_45S.cm
+# cmpress rDNA_45S.cm
+
+
+head rDNA_25S.cm
+INFERNAL1/a [1.1.5 | Sep 2023]
+NAME     LSU_rRNA_eukarya
+ACC      RF02543
+DESC     Eukaryotic large subunit ribosomal RNA
+STATES   10562
+NODES    2815
+CLEN     3401
+W        4139
+ALPH     RNA
+RF       no
+
+head rDNA_18S.cm
+INFERNAL1/a [1.1.5 | Sep 2023]
+NAME     SSU_rRNA_eukarya
+ACC      RF01960
+DESC     Eukaryotic small subunit ribosomal RNA
+STATES   5647
+NODES    1506
+CLEN     1831
+W        2384
+ALPH     RNA
+RF       no
+
+head rDNA_5_8S.cm
+INFERNAL1/a [1.1.5 | Sep 2023]
+NAME     5_8S_rRNA
+ACC      RF00002
+DESC     5.8S ribosomal RNA
+STATES   481
+NODES    143
+CLEN     154
+W        185
+ALPH     RNA
+RF       no
+
+head rDNA_5S.cm
+INFERNAL1/a [1.1.5 | Sep 2023]
+NAME     5S_rRNA
+ACC      RF00001
+DESC     5S ribosomal RNA
+STATES   369
+NODES    92
+CLEN     120
+W        138
+ALPH     RNA
+RF       no
+```
+
+```{bash, eval=FALSE}
+
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_NAM5
+
+mkdir test_infernal
+
+# barrnap annotated 13 18S repeats in scaffolds 88
+
+grep "scaf_88" B73_NAM5_rRNA.gff | grep "18S" | wc -l
+13
+
+seqkit grep -n -p "scaf_88" /mnt/ceph-hdd/projects/scc_uanp_scholten/data/databases/genomes/B73_NAM5/Zm-B73-REFERENCE-NAM-5.0.fa > scaf_88.fa
+
+# --cut_ga. Applies Rfam family-specific gathering cutoffs to filter out false positives.
+# --rfam & --nohmmonly. Uses Rfam fast heuristic filters while forcing full covariance model scoring on candidate hits.
+# --tblout. Outputs a clean tabular file with target chromosome, coordinates, strand, E-value, and bit score.
+# Coordinates (start and end) are 1-based
+
+cmsearch \
+  --cpu 6 \
+  --cut_ga \
+  --rfam \
+  --fmt 1 \
+  --nohmmonly \
+  --tblout scaf_88_18S_fmt1.tblout \
+  -o /dev/null \
+  ~/Rfam/rDNA_18S.cm \
+  scaf_88.fa
+
+grep SSU_rRNA_eukarya test_infernal/maize_45S_subunits.tblout | wc -l
+13
+
+
+# COmpare for 18S
+grep SSU_rRNA_eukarya test_infernal/maize_45S_subunits.tblout | sort -k8n
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831     4733     6541      +    no    1 0.51   0.0 1715.6         0 !   -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    13549    15359      +    no    1 0.51   0.0 1776.8         0 !   -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    22555    24365      +    no    1 0.51   0.0 1776.8         0 !   -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    31376    33186      +    no    1 0.51   0.0 1776.8         0 !   -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    40173    41983      +    no    1 0.51   0.0 1723.1         0 !   -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    48981    50790      +    no    1 0.51   0.0 1770.6         0 !   -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    57774    59584      +    no    1 0.51   0.0 1776.8         0 !   -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    66783    68603      +    no    1 0.51   0.0 1580.3         0 !   -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    75876    77692      +    no    1 0.51   0.0 1725.2         0 !   -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    84880    86690      +    no    1 0.51   0.0 1776.8         0 !   -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    93886    95696      +    no    1 0.51   0.0 1776.8         0 !   -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831   102885   104695      +    no    1 0.51   0.0 1776.8         0 !   -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831   111690   113500      +    no    1 0.51   0.0 1776.8         0 !   -
+
+grep "scaf_88" B73_NAM5_rRNA.gff | grep "18S" 
+scaf_88 barrnap:0.9     rRNA    4734    6540    0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    13550   15358   0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    22556   24364   0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    31377   33185   0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    40174   41982   0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    48982   50789   0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    57775   59583   0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    66784   68602   0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    75877   77691   0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    84881   86689   0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    93887   95695   0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    102886  104694  0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    111691  113499  0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
+
+# Same output but offset of 1 nt
+
+# Compare for 25S
+grep LSU_rRNA_eukarya test_infernal/maize_45S_subunits.tblout | sort -k8n
+scaf_88              -         LSU_rRNA_eukarya     RF02543    cm     1712     3401        1     1674      +    5    2 0.57  12.3 1487.1         0 !   -
+scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401     7144    10543      +    no    1 0.59  88.8 3019.7         0 !   -
+scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401    15958    19340      +    no    1 0.59  88.7 3234.2         0 !   -
+scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401    24964    28346      +    no    1 0.59  88.7 3234.2         0 !   -
+scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401    33786    37184      +    no    1 0.59  87.8 3020.3         0 !   -
+scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401    42584    45981      +    no    1 0.59  88.4 3134.5         0 !   -
+scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401    51390    54773      +    no    1 0.59  88.7 3227.9         0 !   -
+scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401    60184    63567      +    no    1 0.59  88.5 3227.1         0 !   -
+scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401    69209    72633      +    no    1 0.59  89.8 2837.5         0 !   -
+scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401    78292    81676      +    no    1 0.59  88.9 3229.9         0 !   -
+scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401    87289    90671      +    no    1 0.59  88.7 3234.2         0 !   -
+scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401    96295    99677      +    no    1 0.59  88.7 3234.2         0 !   -
+scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401   105294   108684      +    no    1 0.59  88.8 3174.0         0 !   -
+
+
+grep "scaf_88" B73_NAM5_rRNA.gff | grep "28S" 
+scaf_88 barrnap:0.9     rRNA    6       1656    0       +       .       Name=28S_rRNA;product=28S ribosomal RNA (partial);note=aligned only 56 percent of the 28S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    6759    10525   0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    15574   19322   0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    24580   28328   0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    33402   37166   0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    42199   45963   0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    51006   54755   0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    59800   63549   0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    68822   72615   0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    77908   81658   0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    86905   90653   0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    95911   99659   0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
+scaf_88 barrnap:0.9     rRNA    104910  108666  0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
+
+# Infernal recognized truncated repeat
+
+```
+
+Same number of copies found by the two software but the start of the 25S start later in infernal. There is also an offset of 1 bp for start and end between barrnap and infernal.
+
+
+Compare formats
+
+```{bash, eval=FALSE}
+
+# --cut_ga. Applies Rfam family-specific gathering cutoffs to filter out false positives.
+# --rfam & --nohmmonly. Uses Rfam fast heuristic filters while forcing full covariance model scoring on candidate hits.
+# --tblout. Outputs a clean tabular file with target chromosome, coordinates, strand, E-value, and bit score.
+# Coordinates (start and end) are 1-based
+
+cmsearch \
+  --cpu 6 \
+  --cut_ga \
+  --rfam \
+  --fmt 1 \
+  --nohmmonly \
+  --tblout scaf_88_18S_fmt1.tblout \
+  -o /dev/null \
+  ~/Rfam/rDNA_18S.cm \
+  scaf_88.fa
+
+
+cmsearch \
+  --cpu 6 \
+  --cut_ga \
+  --rfam \
+  --fmt 3 \
+  --nohmmonly \
+  --tblout scaf_88_18S_fmt3.tblout \
+  -o /dev/null \
+  ~/Rfam/rDNA_18S.cm \
+  scaf_88.fa
+
+
+head scaf_88_18S_fmt1.tblout
+#target name         accession query name           accession mdl mdl from   mdl to seq from   seq to strand trunc pass   gc  bias  score   E-value inc description of target
+#------------------- --------- -------------------- --------- --- -------- -------- -------- -------- ------ ----- ---- ---- ----- ------ --------- --- ---------------------
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    13549    15359      +    no    1 0.51   0.0 1776.8         0 !   -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    22555    24365      +    no    1 0.51   0.0 1776.8         0 !   -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    31376    33186      +    no    1 0.51   0.0 1776.8         0 !   -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    57774    59584      +    no    1 0.51   0.0 1776.8         0 !   -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    84880    86690      +    no    1 0.51   0.0 1776.8         0 !   -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    93886    95696      +    no    1 0.51   0.0 1776.8         0 !   -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831   102885   104695      +    no    1 0.51   0.0 1776.8         0 !   -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831   111690   113500      +    no    1 0.51   0.0 1776.8         0 !   -
+
+head scaf_88_18S_fmt3.tblout
+#target name         accession query name           accession mdl mdl from   mdl to seq from   seq to strand trunc pass   gc  bias  score   E-value inc mdl len seq len description of target
+#------------------- --------- -------------------- --------- --- -------- -------- -------- -------- ------ ----- ---- ---- ----- ------ --------- --- ------- ------- ---------------------
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    13549    15359      +    no    1 0.51   0.0 1776.8         0 !      1831  114023 -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    22555    24365      +    no    1 0.51   0.0 1776.8         0 !      1831  114023 -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    31376    33186      +    no    1 0.51   0.0 1776.8         0 !      1831  114023 -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    57774    59584      +    no    1 0.51   0.0 1776.8         0 !      1831  114023 -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    84880    86690      +    no    1 0.51   0.0 1776.8         0 !      1831  114023 -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    93886    95696      +    no    1 0.51   0.0 1776.8         0 !      1831  114023 -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831   102885   104695      +    no    1 0.51   0.0 1776.8         0 !      1831  114023 -
+scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831   111690   113500      +    no    1 0.51   0.0 1776.8         0 !      1831  114023 -
+
+
+```
+
+
+### B73 NAM5
+
+```{bash, eval=FALSE}
+
+
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_NAM5/annotation_infernal
+
+#!/bin/bash
+#
+#SBATCH --job-name=cmsearch
+#SBATCH --partition=scc-cpu
+#SBATCH --nodes=1
+#SBATCH --mem=32Gb
+#SBATCH --cpus-per-task=8
+#SBATCH --output=slurm/%x-%j.out
+#SBATCH --error=slurm/%x-%j.err
+#SBATCH --time=48:00:00
+#SBATCH --mail-type=END
+#SBATCH --mail-user=johan.zicola@uni-goettingen.de
+
+module load miniforge3
+
+source activate infernal
+
+input_fasta="/mnt/ceph-hdd/projects/scc_uanp_scholten/data/databases/genomes/B73_NAM5/Zm-B73-REFERENCE-NAM-5.0.fa"
+prefix_output="B73_NAM5"
+
+cmsearch \
+  --cpu 8 \
+  --cut_ga \
+  --rfam \
+  --nohmmonly \
+  --tblout ${prefix_output}_25S_subunits.tblout \
+  -o ${prefix_output}_25S_subunits.out \
+  ~/Rfam/rDNA_25S.cm \
+  $input_fasta
+
+cmsearch \
+  --cpu 8 \
+  --cut_ga \
+  --rfam \
+  --nohmmonly \
+  --tblout ${prefix_output}_18S_subunits.tblout \
+  -o ${prefix_output}_18S_subunits.out \
+  ~/Rfam/rDNA_18S.cm \
+  $input_fasta
+
+cmsearch \
+  --cpu 8 \
+  --cut_ga \
+  --rfam \
+  --nohmmonly \
+  --tblout ${prefix_output}_5_8S_subunits.tblout \
+  -o ${prefix_output}_5_8S_subunits.out \
+  ~/Rfam/rDNA_5_8S.cm \
+  $input_fasta
+
+cmsearch \
+  --cpu 8 \
+  --cut_ga \
+  --rfam \
+  --nohmmonly \
+  --tblout ${prefix_output}_5S_subunits.tblout \
+  -o ${prefix_output}_5S_subunits.out \
+  ~/Rfam/rDNA_5S.cm \
+  $input_fasta
+
+```
+
+
+Convert output in gff format. The coordinates are reverse when on second strand. Add "information"note=" when infernal call only a partial alignment
+
+```{bash, eval=FALSE}
+
+#!/bin/bash
+
+# Usage:
+# ./infernal_to_gff.sh infernal.tblout [rRNA_type]
+
+if [ $# -lt 1 ] || [ $# -gt 2 ]; then
+    echo "Usage: $0 infernal.tblout [rRNA_type]"
+    exit 1
+fi
+
+INPUT="$1"
+rRNA_type="$2"
+
+if [ ! -f "$INPUT" ]; then
+    echo "Error: Input file not found: $INPUT"
+    exit 1
+fi
+
+awk -v name="$rRNA_type" '{
+    start = $8
+    end = $9
+    strand = $10
+    note = $11
+    score= $16
+
+    if (end < start) {
+        start = $9
+        end = $8
+    }
+    
+    if (note != "no") {
+      note="truncated"
+      printf "%s\tcmsearch:1.1.5\trRNA\t%s\t%s\t%s\t%s\t.\tName=%s;Note=%s\n", $1, start, end, score, strand, name, note
+    } else {
+      printf "%s\tcmsearch:1.1.5\trRNA\t%s\t%s\t%s\t%s\t.\tName=%s\n", $1, start, end, score, strand, name
+    }
+    
+}' <(grep -v "^#" $INPUT | sed 's/  */\t/g') | sort -k1,1 -k4,4n 
+
+```
+
+```{bash, eval=FALSE}
+
+bash ~/SCRIPTS/diverse/infernal_to_gff.sh B73_NAM5_18S_subunits.tblout 18S_rRNA > B73_NAM5_18S_subunits.gff
+bash ~/SCRIPTS/diverse/infernal_to_gff.sh B73_NAM5_25S_subunits.tblout 25S_rRNA > B73_NAM5_25S_subunits.gff
+bash ~/SCRIPTS/diverse/infernal_to_gff.sh B73_NAM5_5_8S_subunits.tblout 5_8S_rRNA > B73_NAM5_5_8S_subunits.gff
+bash ~/SCRIPTS/diverse/infernal_to_gff.sh B73_NAM5_5S_subunits.tblout 5S_rRNA > B73_NAM5_5S_subunits.gff
+
+cat *gff |  sort -k1,1 -k4,4n > B73_NAM5_rRNA.gff
+```
+
+
+Test with --anytrunc
+
+
+
+### B73 Koren
+
+```{bash, eval=FALSE}
+
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_Koren/annotation_infernal
+
+
+#!/bin/bash
+#
+#SBATCH --job-name=cmsearch
+#SBATCH --partition=scc-cpu
+#SBATCH --nodes=1
+#SBATCH --mem=32Gb
+#SBATCH --cpus-per-task=8
+#SBATCH --output=slurm/%x-%j.out
+#SBATCH --error=slurm/%x-%j.err
+#SBATCH --time=48:00:00
+#SBATCH --mail-type=END
+#SBATCH --mail-user=johan.zicola@uni-goettingen.de
+
+module load miniforge3
+
+source activate infernal
+
+input_fasta="/mnt/ceph-hdd/projects/scc_uanp_scholten/data/databases/genomes/B73_T2T_Koren_2024/B73_T2T.fa"
+prefix_output="B73_T2T"
+
+cmsearch \
+  --cpu 8 \
+  --cut_ga \
+  --rfam \
+  --nohmmonly \
+  --tblout ${prefix_output}_25S_subunits.tblout \
+  -o ${prefix_output}_25S_subunits.out \
+  ~/Rfam/rDNA_25S.cm \
+  $input_fasta
+
+cmsearch \
+  --cpu 8 \
+  --cut_ga \
+  --rfam \
+  --nohmmonly \
+  --tblout ${prefix_output}_18S_subunits.tblout \
+  -o ${prefix_output}_18S_subunits.out \
+  ~/Rfam/rDNA_18S.cm \
+  $input_fasta
+
+cmsearch \
+  --cpu 8 \
+  --cut_ga \
+  --rfam \
+  --nohmmonly \
+  --tblout ${prefix_output}_5_8S_subunits.tblout \
+  -o ${prefix_output}_5_8S_subunits.out \
+  ~/Rfam/rDNA_5_8S.cm \
+  $input_fasta
+
+cmsearch \
+  --cpu 8 \
+  --cut_ga \
+  --rfam \
+  --nohmmonly \
+  --tblout ${prefix_output}_5S_subunits.tblout \
+  -o ${prefix_output}_5S_subunits.out \
+  ~/Rfam/rDNA_5S.cm \
+  $input_fasta
+
+
+```
+
+
+```{bash, eval=FALSE}
+
+bash ~/SCRIPTS/diverse/infernal_to_gff.sh  B73_T2T_18S_subunits.tblout 18S_rRNA > B73_T2T_18S_subunits.gff
+bash ~/SCRIPTS/diverse/infernal_to_gff.sh  B73_T2T_25S_subunits.tblout 25S_rRNA > B73_T2T_25S_subunits.gff
+bash ~/SCRIPTS/diverse/infernal_to_gff.sh  B73_T2T_5_8S_subunits.tblout 5_8S_rRNA > B73_T2T_5_8S_subunits.gff
+bash ~/SCRIPTS/diverse/infernal_to_gff.sh  B73_T2T_5S_subunits.tblout 5S_rRNA > B73_T2T_5S_subunits.gff
+
+cat *gff |  sort -k1,1 -k4,4n >  B73_T2T_rRNA.gff
+```
+
+
+
+
+### Mo17 CAU2
+
+```{bash, eval=FALSE}
+
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/Mo17_CAU2/annotation_infernal
+
+#!/bin/bash
+#
+#SBATCH --job-name=cmsearch
+#SBATCH --partition=scc-cpu
+#SBATCH --nodes=1
+#SBATCH --mem=32Gb
+#SBATCH --cpus-per-task=8
+#SBATCH --output=slurm/%x-%j.out
+#SBATCH --error=slurm/%x-%j.err
+#SBATCH --time=48:00:00
+#SBATCH --mail-type=END
+#SBATCH --mail-user=johan.zicola@uni-goettingen.de
+
+module load miniforge3
+
+source activate infernal
+
+input_fasta="/mnt/ceph-hdd/projects/scc_uanp_scholten/data/databases/genomes/Mo17_T2T_Chen_2023/Zm-Mo17-REFERENCE-CAU-2.0.fa"
+
+prefix_output="Mo17_CAU2"
+
+cmsearch \
+  --cpu 8 \
+  --cut_ga \
+  --rfam \
+  --nohmmonly \
+  --tblout ${prefix_output}_25S_subunits.tblout \
+  -o ${prefix_output}_25S_subunits.out \
+  ~/Rfam/rDNA_25S.cm \
+  $input_fasta
+
+cmsearch \
+  --cpu 8 \
+  --cut_ga \
+  --rfam \
+  --nohmmonly \
+  --tblout ${prefix_output}_18S_subunits.tblout \
+  -o ${prefix_output}_18S_subunits.out \
+  ~/Rfam/rDNA_18S.cm \
+  $input_fasta
+
+cmsearch \
+  --cpu 8 \
+  --cut_ga \
+  --rfam \
+  --nohmmonly \
+  --tblout ${prefix_output}_5_8S_subunits.tblout \
+  -o ${prefix_output}_5_8S_subunits.out \
+  ~/Rfam/rDNA_5_8S.cm \
+  $input_fasta
+
+cmsearch \
+  --cpu 8 \
+  --cut_ga \
+  --rfam \
+  --nohmmonly \
+  --tblout ${prefix_output}_5S_subunits.tblout \
+  -o ${prefix_output}_5S_subunits.out \
+  ~/Rfam/rDNA_5S.cm \
+  $input_fasta
+
+
+```
+
+
+```{bash, eval=FALSE}
+
+bash ~/SCRIPTS/diverse/infernal_to_gff.sh  Mo17_CAU2_18S_subunits.tblout 18S_rRNA > Mo17_CAU2_18S_subunits.gff
+bash ~/SCRIPTS/diverse/infernal_to_gff.sh  Mo17_CAU2_25S_subunits.tblout 25S_rRNA > Mo17_CAU2_25S_subunits.gff
+bash ~/SCRIPTS/diverse/infernal_to_gff.sh  Mo17_CAU2_5_8S_subunits.tblout 5_8S_rRNA > Mo17_CAU2_5_8S_subunits.gff
+bash ~/SCRIPTS/diverse/infernal_to_gff.sh  Mo17_CAU2_5S_subunits.tblout 5S_rRNA > Mo17_CAU2_5S_subunits.gff
+
+cat *gff |  sort -k1,1 -k4,4n >  Mo17_CAU2_rRNA.gff
 ```
 
 
@@ -1467,7 +2050,7 @@ seqkit seq -m 154 B73_T2T_5_8S_rRNA.fa > B73_T2T_5_8S_rRNA_min154.fa
 ```{bash, eval=FALSE}
 module load samtools
 
-cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_Koren
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/Mo17_CAU2
 
 wc -l Mo17_CAU_2_rRNA.gff
 10400 Mo17_CAU_2_rRNA.gff
@@ -1475,8 +2058,6 @@ wc -l Mo17_CAU_2_rRNA.gff
 seqkit stats Mo17_CAU_2_rRNA.fa
 file                format  type  num_seqs     sum_len  min_len  avg_len  max_len
 Mo17_CAU_2_rRNA.fa  FASTA   DNA     10,399  17,277,837       71  1,661.5    3,774
-
-
 
 seqkit grep -n -r -p '"18S_rRNA"' Mo17_CAU_2_rRNA.fa > Mo17_CAU_2_18S_rRNA.fa
 seqkit grep -n -r -p '"5_8S_rRNA"' Mo17_CAU_2_rRNA.fa > Mo17_CAU_2_5_8S_rRNA.fa
@@ -1533,6 +2114,9 @@ cut -f2 Mo17_CAU_2_5_8S_rRNA.fa.fai | sort | uniq -c | sort -r | head
 seqkit seq -m 1808 Mo17_CAU_2_18S_rRNA.fa > Mo17_CAU_2_18S_rRNA_min1808.fa
 seqkit seq -m 3746 Mo17_CAU_2_28S_rRNA.fa > Mo17_CAU_2_28S_rRNA_min3746.fa
 seqkit seq -m 154 Mo17_CAU_2_5_8S_rRNA.fa > Mo17_CAU_2_5_8S_rRNA_min154.fa
+
+
+ 
 
 ```
 
@@ -1688,6 +2272,18 @@ B73_T2T_rRNA.fa             FASTA   DNA      2,982  2,873,690       60    963.7 
 # Build index 
 srun -p scc-cpu bowtie-build -f B73_NAM5_T2T_rRNA.dedup.fa B73_NAM5_T2T_rRNA_dedup
 
+
+# Remove 5S features
+
+seqkit grep -v -r -n -p "5S" B73_NAM5_T2T_rRNA.dedup.fa > B73_NAM5_T2T_rRNA.dedup.wo_5S.fa
+
+grep ">" B73_NAM5_T2T_rRNA.dedup.wo_5S.fa | cut -d':' -f1 | sort | uniq -c
+    523 >18S_rRNA
+    752 >28S_rRNA
+    178 >5_8S_rRNA
+
+srun -p scc-cpu bowtie-build -f B73_NAM5_T2T_rRNA.dedup.wo_5S.fa B73_NAM5_T2T_rRNA_dedup_wo_5S
+
 ```
 
 
@@ -1814,9 +2410,273 @@ samtools index mapping_35S_T_allele/mapped_reads_v0/B73_rep1_v0.bam
 We have 8% of difference between -v 3 and -v 0 mapping. When checking on IGV, we see indeed no mismatches in the bam file mapped with -v 0
 
 
+
+
+
+### Map sRNAs on NAM5 + Koren => with 3' end trimmed sRNAs
+
+```{bash, eval=FALSE}
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/srnaseq
+
+mkdir mapping_35S_T_allele/mapped_reads_previously_mapped_B73_rDNA_annotation/
+
+module load bowtie samtools
+
+index="/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_NAM5_Koren/B73_NAM5_T2T_rRNA_dedup_wo_5S"
+
+fastq="trimmed_fastq/trimmed_3p_end/B73_rep1.trimmed.fq.gz"
+
+srun -p scc-cpu --cpus-per-task=6 bowtie -v 0 -p 6 -S -x $index \
+-q $fastq | \
+samtools view -F 4 -b |  samtools sort -o mapping_NAM5_Koren/B73_rep1_3p_trimmed_v0.bam - 
+
+# reads processed: 7320738
+# reads with at least one alignment: 1614730 (22.06%)
+# reads that failed to align: 5706008 (77.94%)
+
+samtools index mapping_NAM5_Koren/B73_rep1_3p_trimmed_v0.bam
+
+# Retrieve all reads that mapped
+samtools fasta mapping_NAM5_Koren/B73_rep1_3p_trimmed_v0.bam > mapping_NAM5_Koren/B73_rep1_3p_trimmed_v0.fa
+
+
+# Now map back to allele T with 3 mismatches allowed
+
+index="/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rnaseq/mapping_35S_T_allele/seq_35S_B73_T_allele"
+
+bowtie -p 8 -v 3 -S -x $index \
+-f mapping_NAM5_Koren/B73_rep1_3p_trimmed_v0.fa | \
+samtools view -F 4 -b |  samtools sort -o mapping_35S_T_allele/mapped_reads_previously_mapped_B73_rDNA_annotation/B73_rep1_3p_trimmed_v3.bam - 
+
+# reads processed: 1614730
+# reads with at least one alignment: 1543316 (95.58%)
+# reads that failed to align: 71414 (4.42%)
+
+samtools index mapping_35S_T_allele/mapped_reads_previously_mapped_B73_rDNA_annotation/B73_rep1_3p_trimmed_v3.bam
+
+```
+
+
+### Map sRNAs with 3' end trimmed sRNAs directly on allele T copy
+
+```{bash, eval=FALSE}
+
+index="/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rnaseq/mapping_35S_T_allele/seq_35S_B73_T_allele"
+
+fastq="trimmed_fastq/trimmed_3p_end/B73_rep1.trimmed.fq.gz"
+
+bowtie -p 8 -v 3 -S -x $index \
+-q $fastq | \
+samtools view -F 4 -b |  samtools sort -o mapping_35S_T_allele/B73_rep1_3p_trimmed_v3_direct.bam - 
+
+# reads processed: 7320738
+# reads with at least one alignment: 1827763 (24.97%)
+# reads that failed to align: 5492975 (75.03%)
+
+samtools index mapping_35S_T_allele/B73_rep1_3p_trimmed_v3_direct.bam
+
+
+```
+
+
+## Map sRNA on B73 and Mo17 45S separately
+
+Idea of Stefan:
+- Map reads on B73 45S without mismatch
+- Map unmapped reads to Mo17 45S without mismatch
+- Check if genotype-specific rRFs are overlapping cleavage events
+
+
+### Create bowtie index for 45S sequences
+
+```{bash, eval=FALSE}
+
+# Index B73 + Koren
+
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_NAM5_Koren
+
+seqkit grep -n -r -v -p '"5S_rRNA"' B73_NAM5_T2T_rRNA.fa > B73_NAM5_T2T_rRNA_45S_rRNA.fa
+
+# Remove duplicates
+seqkit rmdup -s B73_NAM5_T2T_rRNA_45S_rRNA.fa > B73_NAM5_T2T_rRNA_45S_rRNA_unique.fa
+
+seqkit stats B73_NAM5_T2T_rRNA_45S*fa
+seqkit stats B73_NAM5_T2T_rRNA_45S*fa
+processed files:  2 / 2 [======================================] ETA: 0s. done
+file                                  format  type  num_seqs    sum_len  min_len  avg_len  max_len
+B73_NAM5_T2T_rRNA_45S_rRNA.fa         FASTA   DNA      3,590  6,374,797      122  1,775.7    3,842
+B73_NAM5_T2T_rRNA_45S_rRNA_unique.fa  FASTA   DNA      1,453  3,370,408      122  2,319.6    3,842
+
+module load bowtie
+
+bowtie-build -f B73_NAM5_T2T_rRNA_45S_rRNA_unique.fa B73_NAM5_T2T_rRNA_45S_rRNA_unique
+
+
+
+# Index for B73
+
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_NAM5
+
+# Retrieve sequences that are not 5S
+seqkit grep -n -r -v -p '"5S_rRNA"' B73_NAM5_rRNA.fa > B73_NAM5_rRNA_45S_rRNA.fa
+
+# Remove duplicates
+seqkit rmdup -s B73_NAM5_rRNA_45S_rRNA.fa > B73_NAM5_rRNA_45S_rRNA_unique.fa
+
+seqkit stats B73_NAM5_rRNA_45S*fa
+processed files:  2 / 2 [======================================] ETA: 0s. done
+file                              format  type  num_seqs    sum_len  min_len  avg_len  max_len
+B73_NAM5_rRNA_45S_rRNA.fa         FASTA   DNA      2,087  3,672,071      122  1,759.5    3,842
+B73_NAM5_rRNA_45S_rRNA_unique.fa  FASTA   DNA        962  2,009,810      122  2,089.2    3,842
+
+
+module load bowtie
+
+bowtie-build -f B73_NAM5_rRNA_45S_rRNA_unique.fa B73_NAM5_rRNA_45S_rRNA_unique
+
+
+# Index for Mo17
+
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/Mo17_CAU2
+
+# Retrieve sequences that are not 5S
+seqkit grep -n -r -v -p '"5S_rRNA"' Mo17_CAU_2_rRNA.fa > Mo17_CAU_2_45S_rRNA.fa
+
+# Remove duplicates
+seqkit rmdup -s Mo17_CAU_2_45S_rRNA.fa > Mo17_CAU_2_45S_rRNA_unique.fa
+
+seqkit stats Mo17_CAU_2_45S*fa
+processed files:  2 / 2 [======================================] ETA: 0s. done
+file                           format  type  num_seqs     sum_len  min_len  avg_len  max_len
+Mo17_CAU_2_45S_rRNA.fa         FASTA   DNA      9,020  17,118,362      122  1,897.8    3,774
+Mo17_CAU_2_45S_rRNA_unique.fa  FASTA   DNA      4,422  12,632,241      122  2,856.7    3,774 
+
+module load bowtie
+
+bowtie-build -f Mo17_CAU_2_45S_rRNA_unique.fa Mo17_CAU_2_45S_rRNA_unique
+
+```
+
+### Mapping
+
+```{bash, eval=FALSE}
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/srnaseq/trimmed_fastq
+
+mkdir fasta
+
+#!/bin/bash
+#
+#SBATCH --job-name=fq2fa
+#SBATCH --partition=scc-cpu
+#SBATCH --nodes=1
+#SBATCH --mem=4Gb
+#SBATCH --cpus-per-task=8
+#SBATCH --output=slurm/%x-%A.%a.out
+#SBATCH --error=slurm/%x-%A.%a.err
+#SBATCH --time=00:20:00
+#SBATCH --array=1-36
+
+i=$(\ls -1 *gz | sed -n ${SLURM_ARRAY_TASK_ID}p)
+
+seqkit fq2fa -j 8 $i > fasta/${i%%.*}.fa
+
+cd fasta
+
+mkdir collapsed_fasta/
+
+#!/bin/bash
+#
+#SBATCH --job-name=collapsed
+#SBATCH --partition=scc-cpu
+#SBATCH --nodes=1
+#SBATCH --mem=4Gb
+#SBATCH --cpus-per-task=8
+#SBATCH --output=slurm/%x-%A.%a.out
+#SBATCH --error=slurm/%x-%A.%a.err
+#SBATCH --time=00:20:00
+#SBATCH --array=1-36
+
+i=$(\ls -1 *fa | sed -n ${SLURM_ARRAY_TASK_ID}p)
+
+~/bin/fastx_toolkit/fastx_collapser -i $i -o collapsed_fasta/${i%%.*}.collapse.fa
+
+mkdir trimmed_3p
+
+#!/bin/bash
+#
+#SBATCH --job-name=trimming_cutadapt_3p
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=8000
+#SBATCH --output=slurm/%x.%A.%a.out
+#SBATCH --error=slurm/%x.%A.%a.err
+#SBATCH --partition=scc-cpu
+#SBATCH --time=00:20:00
+#SBATCH --mail-type=END
+#SBATCH --mail-user=johan.zicola@uni-goettingen.de
+#SBATCH --array=1-36
+
+module load apptainer/1.3.4
+
+app_shortcut="apptainer run /sw/container/bioinformatics/cutadapt-5.0.sif"
+
+i=$(\ls -1 *.fa | sed -n ${SLURM_ARRAY_TASK_ID}p)
+
+$app_shortcut cutadapt -u -1 -j 8 $i | $app_shortcut cutadapt -j 8 --max-n 0 -m 17 - -o trimmed_3p/${i%%.*}.fa
+
+
+```
+
+
+```{bash, eval=FALSE}
+
+#!/bin/bash
+#
+#SBATCH --job-name=bowtie
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=8000
+#SBATCH --output=slurm/%x.%A.%a.out
+#SBATCH --error=slurm/%x.%A.%a.err
+#SBATCH --partition=scc-cpu
+#SBATCH --time=00:20:00
+#SBATCH --mail-type=END
+#SBATCH --mail-user=johan.zicola@uni-goettingen.de
+#SBATCH --array=1-36
+
+module load bowtie samtools
+
+i=$(\ls -1 *fa | sed -n ${SLURM_ARRAY_TASK_ID}p)
+
+index_B73="/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_NAM5_Koren/B73_NAM5_T2T_rRNA_45S_rRNA_unique"
+
+index_Mo17="/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/Mo17_CAU2/Mo17_CAU_2_45S_rRNA_unique"
+
+bowtie -v 0 -p 6 -S -x $index_B73 -f $i --un mapped_B73_45S/${i%%.*}.un_B73.fa > /dev/null
+
+bowtie -v 0 -p 6 -S -x $index_Mo17 -f $i --un mapped_Mo17_45S/${i%%.*}.un_Mo17.fa > /dev/null
+
+bowtie -v 0 -p 6 -S -x $index_B73 -f mapped_Mo17_45S/${i%%.*}.un_Mo17.fa --al mapped_B73_45S/${i%%.*}.al_only_B73.fa | samtools sort  | \
+samtools view -b -F 4 -o mapped_B73_45S/${i%%.*}.al_only_B73.bam - 
+
+bowtie -v 0 -p 6 -S -x $index_Mo17 -f mapped_B73_45S/${i%%.*}.un_B73.fa --al mapped_Mo17_45S/${i%%.*}.al_only_Mo17.fa | samtools sort  | \
+samtools view -b -F 4 -o mapped_Mo17_45S/${i%%.*}.al_only_Mo17.bam -
+
+```
+
+
+Summarize per genotype
+
+```{bash, eval=FALSE}
+
+
+
+```
+
+
+
+
 #.
-
-
 
 
 
@@ -1931,6 +2791,7 @@ bash list_to_rvector.sh regionA.gene.id
 list_genes_regionA <- c("Zm00001eb262530", "Zm00001eb262540", "Zm00001eb262550", "Zm00001eb262560", "Zm00001eb262570", "Zm00001eb262580", "Zm00001eb262590", "Zm00001eb262600", "Zm00001eb262610", "Zm00001eb262630", "Zm00001eb262640", "Zm00001eb262650", "Zm00001eb262660", "Zm00001eb262670", "Zm00001eb262680", "Zm00001eb262690", "Zm00001eb262700", "Zm00001eb262710", "Zm00001eb262720", "Zm00001eb262730", "Zm00001eb262740", "Zm00001eb262750", "Zm00001eb262760", "Zm00001eb262770", "Zm00001eb262780", "Zm00001eb262790", "Zm00001eb262800", "Zm00001eb262810", "Zm00001eb262820", "Zm00001eb262840", "Zm00001eb262850", "Zm00001eb262860", "Zm00001eb262880", "Zm00001eb262890", "Zm00001eb262900", "Zm00001eb262910", "Zm00001eb262920", "Zm00001eb262930", "Zm00001eb262950", "Zm00001eb262970", "Zm00001eb262990", "Zm00001eb263000", "Zm00001eb263010", "Zm00001eb263020", "Zm00001eb263030", "Zm00001eb263040", "Zm00001eb263050", "Zm00001eb263060", "Zm00001eb263070", "Zm00001eb263090", "Zm00001eb263100", "Zm00001eb263120", "Zm00001eb263140", "Zm00001eb263150", "Zm00001eb263160", "Zm00001eb263180")
 
 saveRDS(list_genes_regionA, "data/annotations/list_genes_regionA.Rds")
+write(list_genes_regionA, "data/annotations/list_genes_regionA.txt")
 
 ```
 
@@ -4083,9 +4944,7 @@ bowtie -p 8 -S -x seq_35S_B73_T_allele \
 samtools view -F 4 -b |  samtools sort -o ${outdir}/mapped_reads/${input_file}.bam - 
 
 samtools index ${outdir}/mapped_reads/${input_file}.bam
-
 ```
-
 
 Visualize bam files on IGV at position 4223. The A/T polymorphism is clearly visible and seems to follow an addtive expression pattern with 50/50 in NOR heterozygous plants, 100% T in B73 and 100% A in Mo17.
 
@@ -4164,7 +5023,7 @@ module load bcftools
 
 for i in mapped_reads/*bam; do
   call=$(bcftools mpileup \
-      -d 320000 \
+      -d 0 \
       -f seq_35S_B73_T_allele.fa \
       -r rDNA_35S_allele_T:4223-4223 \
       -a FORMAT/DP,FORMAT/AD \
@@ -4334,6 +5193,44 @@ done
 | m047xMo17_3 | 44,759           | 44,710  | 49        | 99.89%        |
 
 \>99.8% of the reads map to the sense strand.
+
+
+### Mapping bowtie 3 mismatches RNA-seq
+
+Map R1 with 3 mismatches allowed
+
+```{bash, eval=FALSE}
+
+
+#!/bin/bash
+#
+#SBATCH --job-name=bowtie_mapping
+#SBATCH --nodes=1
+#SBATCH --cpus-per-task=10
+#SBATCH --mem=16000
+#SBATCH --output=log/slurm.%j.%A.%a.out
+#SBATCH --error=log/slurm.%j.%A.%a.err
+#SBATCH --partition=scc-cpu
+#SBATCH --time=01:00:00
+#SBATCH --mail-type=END
+#SBATCH --mail-user=johan.zicola@uni-goettingen.de
+#SBATCH --array=1-36
+
+module load gcc bowtie samtools
+
+input_file=$(sed -n ${SLURM_ARRAY_TASK_ID}p sample_id.txt)
+
+path_fastq="/mnt/ceph-hdd/projects/scc_uanp_scholten/data/ngs_data/BGI_data/F22FTSEUHT1495_LIBfbksR_mRNA_sRNA_degradome_johan_doga/F22FTSEUHT1495_LIBfbksR_PE100/trimmed_fastq"
+
+outdir="/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rnaseq/mapping_35S_T_allele"
+
+bowtie -p 8 -v 3 -S -x seq_35S_B73_T_allele \
+-q ${path_fastq}/${input_file}_1.trimmed.fq.gz  | \
+samtools view -F 4 -b |  samtools sort -o ${outdir}/mapped_reads_v3/${input_file}.bam - 
+
+samtools index ${outdir}/mapped_reads_v3/${input_file}.bam
+
+```
 
 
 
@@ -4923,6 +5820,15 @@ plot_gene("Zm00001eb262730")
 plot_gene("Zm00001eb262720")
 
 plot_gene("Zm00001eb262530")
+```
+
+
+```{r}
+cts_norm <- counts(dds)
+
+csums_cts <- colSums(cts_norm)
+
+
 ```
 
 
@@ -8062,11 +8968,40 @@ Overlap tested using Fisher's exact test (alternative=greater)
 Jaccard Index=0.1
 ```
 
+```{r}
+
+overlap <- Reduce(intersect, list_top_DMP_geneID[3:6])
+
+writeLines(overlap)
+```
+
+Zm00001eb031210
+Zm00001eb417350
+Zm00001eb088220
+Zm00001eb071010
+Zm00001eb018640
+Zm00001eb006430
+Zm00001eb418130
+Zm00001eb415430
+Zm00001eb085620
+Zm00001eb087570
+Zm00001eb375120
+Zm00001eb425130
+Zm00001eb371550
+Zm00001eb188280
+Zm00001eb318570
+Zm00001eb002380
+Zm00001eb230410
+
 #### Overlap 17 genes with introgressed genes
 
 Are these 17 genes introgressed
 
 ```{r}
+list_top_DMP <- readRDS("data/rnaseq/list_top_DMP.Rds")
+
+# Create a list of genes
+list_top_DMP_geneID <- lapply(list_top_DMP, names)
 
 list_introgressed_genes_all <- readRDS("data/introgression_call/list_introgressed_genes.Rds")
 
@@ -8113,8 +9048,6 @@ table(gene_info %>% filter(geneID %in% overlap) %>% pull(chr))
 ```{r}
 
 annotation <- gene_info %>% dplyr::filter(geneID %in% overlap) %>% dplyr::select(geneID,chr,start,end)
-
-library(chromoMap)
 
 chr <- rep(paste0("chr", 1:10), 1)
 
@@ -8287,6 +9220,11 @@ Jaccard Index=0.1
 Are these 27 genes introgressed
 
 ```{r}
+list_top_DMP <- readRDS("data/rnaseq/list_top_DMP.Rds")
+
+# Create a list of genes
+list_top_DMP_geneID <- lapply(list_top_DMP, names)
+
 
 list_introgressed_genes_all <- readRDS("data/introgression_call/list_introgressed_genes.Rds")
 
@@ -8338,8 +9276,6 @@ table(gene_info %>% filter(geneID %in% overlap) %>% pull(chr))
 
 annotation <- gene_info %>% filter(geneID %in% overlap) %>% dplyr::select(geneID,chr,start,end)
 
-library(chromoMap)
-
 chr <- rep(paste0("chr", 1:10), 1)
 
 start <- rep("1",10)
@@ -8357,6 +9293,40 @@ chromoMap(list(chromoMap_file),list(annotation))
 
 
 #### GO 27 genes overlap
+
+```{r}
+overlap <- Reduce(intersect, list_bottom_DMP_geneID[3:6])
+
+writeLines(overlap)
+```
+
+Zm00001eb397940
+Zm00001eb337690
+Zm00001eb265850
+Zm00001eb418610
+Zm00001eb124940
+Zm00001eb034050
+Zm00001eb056980
+Zm00001eb383370
+Zm00001eb286760
+Zm00001eb121900
+Zm00001eb044860
+Zm00001eb261920
+Zm00001eb406490
+Zm00001eb395330
+Zm00001eb124950
+Zm00001eb002680
+Zm00001eb225360
+Zm00001eb257130
+Zm00001eb437130
+Zm00001eb293780
+Zm00001eb400020
+Zm00001eb209990
+Zm00001eb368000
+Zm00001eb376590
+Zm00001eb148420
+Zm00001eb169600
+Zm00001eb138370
 
 ```{r}
 overlap <- Reduce(intersect, list_bottom_DMP_geneID[3:6])
@@ -9449,7 +10419,7 @@ One sequence shows a peak not present in the sRNA-seq data => AGTCAGAATCCAAGCTAG
 
 
 
-
+#.
 # ###################################
 
 # sRNA-seq analysis
@@ -9749,7 +10719,7 @@ module load bcftools
 
 for i in mapped_reads/*bam; do
   call=$(bcftools mpileup \
-      -d 100000 \
+      -d 0 \
       -f seq_35S_B73_T_allele.fa \
       -r rDNA_35S_allele_T:4223-4223 \
       -a FORMAT/DP,FORMAT/AD \
@@ -9864,7 +10834,7 @@ module load bcftools
 
 for i in mapped_reads/*bam; do
   call=$(bcftools mpileup \
-      -d 100000 \
+      -d 0 \
       -f seq_35S_B73_T_allele.fa \
       -a FORMAT/DP,FORMAT/AD \
       $i \
@@ -9963,8 +10933,6 @@ done
 \>99.8% of the reads map to the sense strand, suggesting sRNAs are derived from rRNAs.
 
 
-
-
 ### Mapping with 3 mismatches allowed
 
 ```{bash, eval=FALSE}
@@ -9998,9 +10966,6 @@ samtools view -F 4 -b |  samtools sort -o mapped_reads_v3/${name}.bam -
 samtools index mapped_reads_v3/${name}.bam
 
 ```
-
-
-
 
 
 
@@ -11027,8 +11992,6 @@ SILVA rRNA (SSU) database version/date: ... Release 132
 miRBase database version/date: ........ Release 22
 ```
 
-
-
 ### Get TE annotation
 
 Get the TE annotation from B73 NAM5:
@@ -11049,6 +12012,8 @@ seqkit replace -p ^ -r "TE|" maizeTE02052020.fa > maizeTE02052020_renamed.fa
 ```
 
 ### Run Unitas
+
+Unitas runs with a mismatch allowance of 1 nt per default.
 
 ```{bash, eval=FALSE}
 # Run Unitas
@@ -11195,6 +12160,7 @@ b015 and B73xb015 contain way more rRFs than other samples. Maybe it is a respon
 
 ```{r}
 
+
 df_RPM_long_unitas <- readRDS("data/srnaseq/df_RPM_long_unitas.Rds")
 
 long_df_rpm_size <- df_RPM_long_unitas %>% filter(category=="rRNA") %>% filter(genotype %in% c("B73","Mo17","B73xMo17")) %>% group_by(size, sample) %>% 
@@ -11276,6 +12242,241 @@ ggplot(long_df_rpm_size_mean, aes(x = size, y = RPM_mean, fill = genotype)) +
 
 ![](images/rRF_RPM_per_size_B73_b015_B73xb015.png)
 The degradation profile is also present for b015 and B73xb015 but with higher RPM values.
+
+
+##### b131, B73, b131xB73
+
+
+```{r}
+df_RPM_long_unitas <- readRDS("data/srnaseq/df_RPM_long_unitas.Rds")
+
+long_df_rpm_size <- df_RPM_long_unitas %>% filter(category=="rRNA") %>% filter(genotype %in% c("b131","B73","b131xB73")) %>% group_by(size, sample) %>% 
+  summarize(RPM=sum(RPM), nb_sequence=n(), .groups='drop') %>% 
+  arrange(RPM)
+
+long_df_rpm_size$genotype <- sub("_.*", "", long_df_rpm_size$sample)
+long_df_rpm_size$genotype <- as.factor(long_df_rpm_size$genotype)
+
+long_df_rpm_size_mean <- long_df_rpm_size %>% group_by(size, genotype) %>% 
+  summarize(RPM_mean=sum(RPM)/n(), ngroup=n(), sd=sd(RPM), .groups='drop')
+
+
+long_df_rpm_size_mean$genotype <- factor(long_df_rpm_size_mean$genotype, levels = c("B73", "b131", "b131xB73"), ordered = T)
+
+
+ggplot(long_df_rpm_size_mean, aes(x = size, y = RPM_mean, fill = genotype)) +
+  geom_bar(stat = "identity", position=position_dodge()) +
+  geom_errorbar(aes(ymin = RPM_mean - sd, ymax = RPM_mean + sd),
+    width = .5,
+    position = position_dodge(.9)
+  ) +
+  theme_bw() +
+  ylab("RPM") +
+  xlab("Size in nt") +
+  ggtitle("sRNA expression profile") +
+  theme(axis.text.x = element_text(color = "black"), 
+        axis.text.y = element_text(color = "black"), 
+        axis.ticks = element_line(color = "black")) + 
+  theme(plot.title = element_text(hjust = 0.5)) + 
+  scale_y_continuous(labels = scales::comma_format())
+
+```
+![](images/rRF_RPM_per_size_B73_b131_b131xB73.png)
+
+##### b172, B73, B73xb172, b172xB73
+
+
+```{r}
+
+long_df_rpm_size <- df_RPM_long_unitas %>% filter(category=="rRNA") %>% filter(genotype %in% c("B73", "b172", "b172xB73","B73xb172")) %>% group_by(size, sample) %>% 
+  summarize(RPM=sum(RPM), nb_sequence=n(), .groups='drop') %>% 
+  arrange(RPM)
+
+long_df_rpm_size$genotype <- sub("_.*", "", long_df_rpm_size$sample)
+long_df_rpm_size$genotype <- as.factor(long_df_rpm_size$genotype)
+
+long_df_rpm_size_mean <- long_df_rpm_size %>% group_by(size, genotype) %>% 
+  summarize(RPM_mean=sum(RPM)/n(), ngroup=n(), sd=sd(RPM), .groups='drop')
+
+
+long_df_rpm_size_mean$genotype <- factor(long_df_rpm_size_mean$genotype, levels = c("B73", "b172", "b172xB73","B73xb172"), ordered = T)
+
+
+ggplot(long_df_rpm_size_mean, aes(x = size, y = RPM_mean, fill = genotype)) +
+  geom_bar(stat = "identity", position=position_dodge()) +
+  geom_errorbar(aes(ymin = RPM_mean - sd, ymax = RPM_mean + sd),
+    width = .5,
+    position = position_dodge(.9)
+  ) +
+  theme_bw() +
+  ylab("RPM") +
+  xlab("Size in nt") +
+  ggtitle("sRNA expression profile") +
+  theme(axis.text.x = element_text(color = "black"), 
+        axis.text.y = element_text(color = "black"), 
+        axis.ticks = element_line(color = "black")) + 
+  theme(plot.title = element_text(hjust = 0.5)) + 
+  scale_y_continuous(labels = scales::comma_format())
+```
+
+![](images/rRF_RPM_per_size_B73_b172_b172xB73_B73xb172.png)
+
+Here it seems the hybrids have higher expression levels than the parents.
+
+##### Mo17, m047, m047xMo17
+
+
+```{r}
+
+long_df_rpm_size <- df_RPM_long_unitas %>% filter(category=="rRNA") %>% filter(genotype %in% c("m047", "Mo17", "m047xMo17")) %>% group_by(size, sample) %>% 
+  summarize(RPM=sum(RPM), nb_sequence=n(), .groups='drop') %>% 
+  arrange(RPM)
+
+long_df_rpm_size$genotype <- sub("_.*", "", long_df_rpm_size$sample)
+long_df_rpm_size$genotype <- as.factor(long_df_rpm_size$genotype)
+
+long_df_rpm_size_mean <- long_df_rpm_size %>% group_by(size, genotype) %>% 
+  summarize(RPM_mean=sum(RPM)/n(), ngroup=n(), sd=sd(RPM), .groups='drop')
+
+
+long_df_rpm_size_mean$genotype <- factor(long_df_rpm_size_mean$genotype, levels = c("Mo17", "m047", "m047xMo17"), ordered = T)
+
+
+ggplot(long_df_rpm_size_mean, aes(x = size, y = RPM_mean, fill = genotype)) +
+  geom_bar(stat = "identity", position=position_dodge()) +
+  geom_errorbar(aes(ymin = RPM_mean - sd, ymax = RPM_mean + sd),
+    width = .5,
+    position = position_dodge(.9)
+  ) +
+  theme_bw() +
+  ylab("RPM") +
+  xlab("Size in nt") +
+  ggtitle("sRNA expression profile") +
+  theme(axis.text.x = element_text(color = "black"), 
+        axis.text.y = element_text(color = "black"), 
+        axis.ticks = element_line(color = "black")) + 
+  theme(plot.title = element_text(hjust = 0.5)) + 
+  scale_y_continuous(labels = scales::comma_format())
+```
+![](images/rRF_RPM_per_size_Mo17_m047_m047xMo17.png)
+Here it seems the hybrid has higher expression levels than the parents.
+
+
+## PCA for rRFS only
+
+
+```{r}
+
+# Import the cts matrix (not gene name is now the row name => required)
+cts <- readRDS("data/srnaseq/cts_no_b131xB73_rep1.Rds")
+
+# Upload the coldata file
+coldata <- readRDS("data/srnaseq/coldata_no_b131xB73_rep1.Rds")
+
+df_rRFs <- fasta_to_df("data/srnaseq/unitas/fasta_20_30nt/unitas.rRNA.fas")
+
+idx <- rownames(cts) %in% df_rRFs$sequence
+
+cts_sub <- cts[idx,]
+
+
+### Check that sample names match in both files
+all(colnames(cts) == coldata$sample)
+
+
+# Create a DESeqDataSet object
+dds <- DESeqDataSetFromMatrix(countData = cts_sub,
+                              colData = coldata,
+                              design= ~NOR)
+
+# Variance stabilizing transformation
+vsd <- vst(dds, blind=TRUE)
+
+# Create PCA
+pcaData <- plotPCA(vsd, intgroup=c("sample", "NOR"), returnData=TRUE)
+
+# Get percentage variation
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+
+col <- c("#1b9e77","#d95f02")
+
+p <- ggplot(pcaData, aes(PC1, PC2, label=sample, color=NOR)) +  
+  xlab(paste0("PC1: ",percentVar[1],"% variance")) + 
+  ylab(paste0("PC2: ",percentVar[2],"% variance")) +  
+  theme_bw() +  
+  scale_color_manual(values=col) + 
+  ggtitle("PCA sRNA expression") + 
+  theme(axis.text.x = element_text(color="black"),
+        axis.text.y = element_text(color="black"),
+        axis.ticks = element_line(color = "black")) + 
+  theme(plot.title = element_text(hjust = 0.5))
+
+p + geom_text(size = 3)
+
+```
+
+
+
+
+```{r}
+pcaData <- plotPCA(vsd, intgroup=c("sample", "NOR"), returnData=TRUE, pcsToUse=2:3)
+
+# Get percentage variation
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+
+col <- c("#1b9e77","#d95f02")
+
+p <- ggplot(pcaData, aes(PC2, PC3, label=sample, color=NOR)) +  
+  xlab(paste0("PC2: ",percentVar[1],"% variance")) + 
+  ylab(paste0("PC3: ",percentVar[2],"% variance")) +  
+  theme_bw() +  
+  scale_color_manual(values=col) + 
+  ggtitle("PCA sRNA expression") + 
+  theme(axis.text.x = element_text(color="black"),
+        axis.text.y = element_text(color="black"),
+        axis.ticks = element_line(color = "black")) + 
+  theme(plot.title = element_text(hjust = 0.5))
+
+p + geom_text(size = 3)
+
+```
+
+
+```{r}
+selection <- coldata %>% filter(genotype %in% c("B73","Mo17","B73xMo17")) %>% pull(sample)
+selection <- coldata %>% filter(genotype %in% c("b015","B73","B73xb015")) %>% pull(sample)
+selection <- coldata %>% filter(genotype %in% c("b131","B73","b131xB73")) %>% pull(sample)
+selection <- coldata %>% filter(genotype %in% c("b172","B73","B73xb172")) %>% pull(sample)
+selection <- coldata %>% filter(genotype %in% c("b172","B73","b172xB73")) %>% pull(sample)
+selection <- coldata %>% filter(genotype %in% c("m047","Mo17","m047xMo17")) %>% pull(sample)
+selection <- coldata %>% filter(genotype %in% c("b172","B73","B73xb172","b172xB73")) %>% pull(sample)
+
+dds_sub <- dds[, colnames(dds) %in% selection]
+
+# Variance stabilizing transformation
+vsd <- vst(dds_sub, blind=TRUE)
+
+# Create PCA
+pcaData <- plotPCA(vsd, intgroup=c("sample", "NOR"), returnData=TRUE)
+
+# Get percentage variation
+percentVar <- round(100 * attr(pcaData, "percentVar"))
+
+col <- c("#1b9e77","#d95f02")
+
+p <- ggplot(pcaData, aes(PC1, PC2, label=sample, color=NOR)) +  
+  xlab(paste0("PC1: ",percentVar[1],"% variance")) + 
+  ylab(paste0("PC2: ",percentVar[2],"% variance")) +  
+  theme_bw() +  
+  scale_color_manual(values=col) + 
+  ggtitle("PCA sRNA expression") + 
+  theme(axis.text.x = element_text(color="black"),
+        axis.text.y = element_text(color="black"),
+        axis.ticks = element_line(color = "black")) + 
+  theme(plot.title = element_text(hjust = 0.5))
+
+p + geom_text(size = 3)
+```
 
 #.
 ### tRF analysis
@@ -13589,7 +14790,6 @@ try to reduce to keep only sequences mapping to cDNA
 cts_rRF_20_24nt_TraPR <- readRDS("data/srnaseq/cts_rRF_20_24nt_TraPR.Rds")
 
 # Export sequences as fasta
-
 make_fasta(rownames(cts_rRF_20_24nt_TraPR), "data/srnaseq/rRF_20_24nt_TraPR.fa")
 
 ```
@@ -13656,8 +14856,6 @@ seqkit stats rRF_20_24nt_TraPR_cDNA_mapped.fa
 file                              format  type  num_seqs  sum_len  min_len  avg_len  max_len
 rRF_20_24nt_TraPR_cDNA_mapped.fa  FASTA   DNA     16,416  362,389       20     22.1       24
 
-
-
 ```
 
 From 47,125 sequences, we end up with 16,416. Still many ...
@@ -13689,12 +14887,111 @@ bowtie -v 1 -x cDNA_B73 -S -f  rRF_21nt_TraPR_cDNA_mapped.fa | samtools view -F 
 # reads with at least one alignment: 3439 (100.00%)
 # reads that failed to align: 0 (0.00%)
 
+# Check how many reads have a 3' end mismatch
+python ~/SCRIPTS/diverse/find_3prime_mismatches.py rRF_21nt_TraPR_cDNA_mapped_1_mismatch.bam Zm-B73-REFERENCE-NAM-5.0_Zm00001eb.1.cdna.fa --end 1
+
+wc -l 3prime_mismatches.tsv
+2078 3prime_mismatches.tsv
+
+cut -f7,8 3prime_mismatches.tsv | sort | uniq -c | sort -r -k1
+    435 T       A
+    317 C       G
+    282 G       C
+    249 A       T
+    177 C       A
+    151 C       T
+    143 G       T
+    103 G       A
+     99 T       G
+     59 T       C
+     41 A       C
+     21 A       G
+      1 ref_base        read_base
+
+
 samtools view rRF_21nt_TraPR_cDNA_mapped_1_mismatch.bam | cut -f3 | cut -d_ -f1 | sort | uniq | wc -l
 196
 
+samtools view rRF_21nt_TraPR_cDNA_mapped_1_mismatch.bam | cut -f3 | cut -d_ -f1 | sort | uniq > geneID_196_targets.txt
 ```
 
 196 genes mapped
+
+
+```{bash, eval=FALSE}
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/trapr_data/cDNA_B73
+
+# Rerun script with corrected script
+python ~/SCRIPTS/diverse/find_3prime_mismatches.py rRF_21nt_TraPR_cDNA_mapped_1_mismatch.bam Zm-B73-REFERENCE-NAM-5.0_Zm00001eb.1.cdna.fa --end 1 --output rRF_21nt_TraPR_cDNA_mapped_1_mismatch.tsv
+
+wc -l rRF_21nt_TraPR_cDNA_mapped_1_mismatch.tsv
+997 rRF_21nt_TraPR_cDNA_mapped_1_mismatch.tsv
+
+cut -f7,8 rRF_21nt_TraPR_cDNA_mapped_1_mismatch.tsv | sort | uniq -c | sort -r -k1
+    196 G       A
+    181 C       T
+    113 G       T
+    104 A       G
+     84 C       A
+     80 A       T
+     60 T       C
+     53 T       A
+     40 C       G
+     40 A       C
+     29 G       C
+     16 T       G
+      1 ref_base        read_base
+
+```
+
+With corrected script, I have now 997/3439=29% of reads with 3' end mismatches. It is two times less than with the erroneous script but it is still a lot of reads
+
+
+#### GO 196 genes mapped by 21-nt rRFs
+
+
+```{r}
+
+target_196_genes <- read.delim("data/degradome/cleaveland_output/analysis_rRF_21nt_TraPR_cDNA_mapped/geneID_196_targets.txt", header=F)
+
+lp <- perform_GO(target_196_genes$V1)
+
+lp[[1]]
+lp[[2]]
+lp[[3]]
+
+
+```
+#### Locations 196 genes
+
+```{r}
+
+gene_info <- read.delim("data/annotations/gene.clean.bed", header=FALSE)
+names(gene_info) <- c("chr","start","end","geneID")
+
+length(levels(as.factor(gene_info$chr)))
+# 190 => 10 chr + scaffold
+
+annotation <- gene_info %>% dplyr::filter(geneID %in% target_196_genes$V1) %>% dplyr::select(geneID,chr,start,end)
+
+chr <- rep(paste0("chr", 1:10), 1)
+
+start <- rep("1",10)
+
+end <- c("308452471", "243675191", "238017767", "250330460", "226353449",
+"181357234", "185808916", "182411202", "163004744", "152435371")
+
+centromere <- c("137652500","96730000","87245000","109920000",
+"105270000","59037500","56967500","51440000","56332500","51735000")
+
+chromoMap_file <- data.frame(chr, as.integer(start), as.integer(end), as.integer(centromere))
+
+
+chromoMap(list(chromoMap_file),list(annotation))
+```
+
+62/196 are not on the 10 chr, so probably on Scaffolds.
+
 
 ### Parallel GSTAr runs
 
@@ -14009,6 +15306,26 @@ plot(res, Layout="landscape", degree=2:5, sort.by="size", margin=c(0.5,5,1,2))
 
 Find out the genes commonly targeted in the hybrids
 
+
+### Check sRNAs targeting the 10 overlapping genes
+
+```{r}
+intersect_all <- Reduce(intersect, list_geneID)
+
+subset_list_cleaveland <- lapply(list_cleaveland, \(df) {
+  df |> filter(geneID %in% intersect_all) |> pull(query_seq) |> unique()
+})
+
+
+union_query <- unique(unlist(subset_list_cleaveland))
+# 19 sequences
+
+intersect_query <- Reduce(intersect, subset_list_cleaveland)
+# 4 sequences 
+```
+Only 
+
+
 ### Overlap DMP 5% 
 
 ```{r}
@@ -14090,6 +15407,8 @@ lp[[2]]
 lp[[3]]
 
 ```
+
+
 ### GO analysis 10 genes found in all
 
 ```{r}
@@ -14327,6 +15646,897 @@ summary(b131_test$DegradomePval)
 
 
 ```
+
+
+## Rerun with 3' trimmed reads
+
+### 21-nt analysis
+
+```{bash, eval=FALSE}
+
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/trapr_data/
+
+seqkit seq -m 21 -M 21 rRF_20_24nt_TraPR.fa > rRF_21_TraPR.fa
+
+seqkit stats rRF_21_TraPR.fa
+file             format  type  num_seqs  sum_len  min_len  avg_len  max_len
+rRF_21_TraPR.fa  FASTA   DNA      9,773  205,233       21       21       21
+
+module load apptainer
+
+# Trimmed 3' end
+app_shortcut="apptainer run /sw/container/bioinformatics/cutadapt-5.0.sif"
+
+$app_shortcut cutadapt -u -1 -j 1 rRF_21_TraPR.fa > rRF_21_TraPR_3p_trimmed.fa
+
+# Second possibility with seqkit subseq
+#seqkit subseq -r 1:-2 rRF_21_22nt_TraPR.fa > rRF_21_22nt_TraPR.3p_trimmed.fa2
+
+seqkit stats rRF_21_TraPR_3p_trimmed.fa
+file                        format  type  num_seqs  sum_len  min_len  avg_len  max_len
+rRF_21_TraPR_3p_trimmed.fa  FASTA   DNA      9,773  195,460       20       20       20
+
+```
+
+```{bash, eval=FALSE}
+
+module load bowtie samtools
+
+bowtie -v 1 -x cDNA_B73/cDNA_B73 -S -f  rRF_21_TraPR_3p_trimmed.fa | samtools sort | samtools view -F 4 -b -o rRF_21_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.bam -
+
+# reads processed: 9773
+# reads with at least one alignment: 3695 (37.81%)
+# reads that failed to align: 6078 (62.19%)
+
+samtools index rRF_21_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.bam
+
+# Number of seq
+samtools view rRF_21_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.bam | cut -f1 | sort | uniq | wc -l
+3695
+
+# Number of genes
+samtools view rRF_21_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.bam | cut -f3 | cut -d_ -f1 | sort | uniq | wc -l
+229
+
+samtools view rRF_21_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.bam | cut -f3 | cut -d_ -f1 | sort | uniq  > list_229_genes.txt
+
+```
+
+229 genes targeted by 3695 sequences
+
+
+Retrieve sequences
+
+```{bash, eval=FALSE}
+samtools view rRF_21_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.bam | cut -f1 | sort | uniq > seqid_3695.txt
+
+seqkit grep -n -f seqid_3695.txt rRF_21_TraPR.fa > rRF_21_TraPR_3695.fa
+
+seqkit stats rRF_21_TraPR_3695.fa
+file                  format  type  num_seqs  sum_len  min_len  avg_len  max_len
+rRF_21_TraPR_3695.fa  FASTA   DNA      3,695   77,595       21       21       21
+
+```
+
+
+Check which genes overlap with rDNA genes
+
+```{bash, eval=FALSE}
+
+# Genes overlapping rDNA genes
+comm -12 list_229_genes.txt /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/genes_overlapping_rDNA.bed  | wc -l
+116
+
+comm -12 list_229_genes.txt /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/genes_overlapping_rDNA.bed > list_116_genes.txt
+
+# Genes not overlapping rDNA genes
+comm -23 list_229_genes.txt /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/genes_overlapping_rDNA.bed | wc -l
+113
+
+comm -23 list_229_genes.txt /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/genes_overlapping_rDNA.bed  > list_113_genes.txt
+
+```
+
+116/229 genes are overlapping rRNA genes
+
+Remove the 116 genes overlapping rRNA genes
+
+```{bash, eval=FALSE}
+
+samtools view rRF_21_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.bam | grep -r -f list_113_genes.txt - | cut -f1 | sort | uniq > seqid_479.txt
+
+# Only 479 sRNAs overlap the 113 genes not overlapping rDNA genes
+
+seqkit grep -n -f seqid_479.txt rRF_21_TraPR.fa > rRF_21_TraPR_479.fa
+
+```
+
+
+
+### GO analysis all genes mapped (229)
+
+```{r}
+list_229_genes <- read.table("data/degradome/cleaveland_output/analysis_rRF_21nt_TraPR_cDNA_mapped/list_229_genes.txt")
+
+lp <- perform_GO(list_229_genes$V1)
+
+lp[[1]]
+lp[[2]]
+lp[[3]]
+
+```
+
+
+### GO analysis genes not overlapping rDNA genes (113)
+
+```{r}
+list_113_genes <- read.table("data/degradome/cleaveland_output/analysis_rRF_21nt_TraPR_cDNA_mapped/list_113_genes.txt")
+
+lp <- perform_GO(list_113_genes$V1)
+
+lp[[1]]
+lp[[2]]
+lp[[3]]
+
+
+```
+
+### GO analysis genes overlapping rDNA genes (116)
+
+```{r}
+list_116_genes <- read.table("data/degradome/cleaveland_output/analysis_rRF_21nt_TraPR_cDNA_mapped/list_116_genes.txt")
+
+lp <- perform_GO(list_116_genes$V1)
+
+lp[[1]]
+lp[[2]]
+lp[[3]]
+
+```
+
+
+### Overlap with Cleaveland output
+
+Get a list of files
+
+```{r}
+
+list_files <- c("results_rRF_21nt_B73.txt",
+                "results_rRF_21nt_Mo17.txt",
+                "results_rRF_21nt_B73xMo17.txt",
+                "results_rRF_21nt_b131.txt",
+                "results_rRF_21nt_b131xB73.txt")
+
+list_cleaveland <- list()
+
+for (i in 1:length(list_files)){
+  list_cleaveland[[list_files[[i]]]] <- format_cleaveland_output(paste("data/degradome/cleaveland_output/analysis_rRF_21nt_TraPR_cDNA_mapped/",list_files[[i]],sep=""))
+}
+
+names(list_cleaveland) <- c("B73","Mo17","B73xMo17","b131","b131xB73")
+
+list_query_seq <- lapply(list_cleaveland, function(x) unique(x$query_seq))
+
+length(unique(unlist(list_query_seq)))
+
+sRNA_cleaveland <- unique(unlist(list_query_seq))
+
+```
+
+135 unique sRNAs
+
+```{r}
+rRF_21_TraPR_479 <- fasta_to_df("data/degradome/cleaveland_output/analysis_rRF_21nt_TraPR_cDNA_mapped/rRF_21_TraPR_479.fa")
+
+length(intersect(sRNA_cleaveland, rRF_21_TraPR_479$sequence))
+
+```
+27 sRNAs found in Cleaveland analysis
+
+Check genes targeted
+
+```{r}
+
+genes_targeted <- list_query_seq <- lapply(list_cleaveland, function(x) unique(x$geneID))
+
+genes_targeted <- unique(unlist(genes_targeted))
+# 114
+
+writeLines(intersect(list_113_genes$V1, genes_targeted))
+
+```
+
+6 genes overlapping
+
+Zm00001eb228540
+Zm00001eb141600
+Zm00001eb347050
+Zm00001eb275880
+Zm00001eb371590
+Zm00001eb432000
+
+Get plot for these 6 genes
+
+
+```{r}
+
+list_6_genes <- intersect(list_113_genes$V1, genes_targeted)
+
+
+list_cleaveland_sub <- lapply(list_cleaveland, \(df) {
+  df |> filter(geneID %in% list_6_genes)
+})
+
+list_plots <- lapply(list_cleaveland_sub, \(df) {
+  df |> pull(Tplot_file_path)
+})
+
+writeLines(unlist(list_plots))
+```
+
+analysis_rRF_21nt_TraPR_cDNA_mapped/degradome_plots_B73/seq15527_Zm00001eb228540_T001_1866_TPlot.pdf
+analysis_rRF_21nt_TraPR_cDNA_mapped/degradome_plots_Mo17/seq37629_Zm00001eb141600_T001_560_TPlot.pdf
+analysis_rRF_21nt_TraPR_cDNA_mapped/degradome_plots_Mo17/seq27620_Zm00001eb347050_T001_362_TPlot.pdf
+analysis_rRF_21nt_TraPR_cDNA_mapped/degradome_plots_b131/seq3000_Zm00001eb228540_T001_1865_TPlot.pdf
+analysis_rRF_21nt_TraPR_cDNA_mapped/degradome_plots_b131/seq15527_Zm00001eb228540_T001_1866_TPlot.pdf
+analysis_rRF_21nt_TraPR_cDNA_mapped/degradome_plots_b131/seq25109_Zm00001eb275880_T001_2029_TPlot.pdf
+analysis_rRF_21nt_TraPR_cDNA_mapped/degradome_plots_b131xB73/seq37851_Zm00001eb371590_T001_380_TPlot.pdf
+analysis_rRF_21nt_TraPR_cDNA_mapped/degradome_plots_b131xB73/seq14824_Zm00001eb432000_T001_2030_TPlot.pd
+
+```{bash, eval=FALSE}
+
+while read i; do cp -p $i plots_6_genes_intersect/${RANDOM}.pdf; done < list_plot_6_genes.txt
+
+```
+
+
+List of sRNAs
+
+```{r}
+list_query_seq <- lapply(list_cleaveland_sub, \(df) {
+  df |> pull(query_seq)
+})
+
+length(unlist(list_query_seq))
+
+writeLines(unlist(list_query_seq))
+
+```
+
+CAAGGAAGTTGGTGAACTGAT
+TATTTATAGGCACAGGACGCA
+GAACAGGTATCTTCGGACTCT
+AAGGAAGTTGGTGAACTGATG
+CAAGGAAGTTGGTGAACTGAT
+CTATTTATAGGCACAGGACGT
+TCACGAACTCATCACAGCATC
+ATTTATAGACGCGGGACGCAG
+
+
+```{r}
+
+list_cleaveland_sub2 <- lapply(list_cleaveland, \(df) {
+  df |> filter(Query %in% rRF_21_TraPR_479$id)
+})
+
+list_plots <- lapply(list_cleaveland_sub2, \(df) {
+  df |> pull(Tplot_file_path)
+})
+
+writeLines(unlist(list_plots))
+```
+
+### DMP values 6 genes
+
+Check DMP of the 6 genes
+
+```{r}
+
+dmp_list <- readRDS("data/rnaseq/dmp_list.Rds")
+
+list_plots <- list()
+
+for (i in 1:length(dmp_list)){
+  list_plots[[i]] <- plot_DMP(dmp_list[i], list_highlight=list_6_genes, title=names(dmp_list[i]))
+}
+
+combined <- wrap_plots(list_plots, ncol = 2, nrow = 3)
+
+```
+
+
+### Expression of the 6 genes
+
+```{r}
+
+plot_gene("Zm00001eb228540")
+plot_gene("Zm00001eb141600")
+plot_gene("Zm00001eb347050")
+plot_gene("Zm00001eb275880")
+plot_gene("Zm00001eb371590")
+plot_gene("Zm00001eb432000")
+```
+
+### Expression of the 8 rRFs
+
+
+```{r}
+
+plot_srna_expression("CAAGGAAGTTGGTGAACTGAT")
+plot_srna_expression("TATTTATAGGCACAGGACGCA")
+plot_srna_expression("GAACAGGTATCTTCGGACTCT")
+plot_srna_expression("AAGGAAGTTGGTGAACTGATG")
+plot_srna_expression("CAAGGAAGTTGGTGAACTGAT")
+plot_srna_expression("CTATTTATAGGCACAGGACGT")
+plot_srna_expression("TCACGAACTCATCACAGCATC")
+plot_srna_expression("ATTTATAGACGCGGGACGCAG")
+
+```
+
+
+##21-22-nt analysis
+
+
+
+```{bash, eval=FALSE}
+
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/trapr_data/
+
+seqkit seq -m 21 -M 22 rRF_20_24nt_TraPR.fa > rRF_21_22nt_TraPR.fa
+
+seqkit stats rRF_21_22nt_TraPR.fa
+file                  format  type  num_seqs  sum_len  min_len  avg_len  max_len
+rRF_21_22nt_TraPR.fa  FASTA   DNA     20,286  436,519       21     21.5       22
+
+# Trimmed 3' end
+app_shortcut="apptainer run /sw/container/bioinformatics/cutadapt-5.0.sif"
+
+$app_shortcut cutadapt -u -1 -j 1 rRF_21_22nt_TraPR.fa > rRF_21_22nt_TraPR.3p_trimmed.fa
+
+# Second possibility with seqkit subseq
+seqkit subseq -r 1:-2 rRF_21_22nt_TraPR.fa > rRF_21_22nt_TraPR.3p_trimmed.fa2
+
+seqkit stats rRF_21_22nt_TraPR.3p_trimmed.fa*
+processed files:  2 / 2 [======================================] ETA: 0s. done
+file                              format  type  num_seqs  sum_len  min_len  avg_len  max_len
+rRF_21_22nt_TraPR.3p_trimmed.fa   FASTA   DNA     20,286  416,233       20     20.5       21
+rRF_21_22nt_TraPR.3p_trimmed.fa2  FASTA   DNA     20,286  416,233       20     20.5       21
+
+
+```
+
+
+```{bash, eval=FALSE}
+
+module load bowtie samtools
+
+bowtie -v 1 -x cDNA_B73/cDNA_B73 -S -f  rRF_21_22nt_TraPR.3p_trimmed.fa | samtools view -F 4 -b -o rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.bam -
+
+# reads processed: 20286
+# reads with at least one alignment: 7497 (36.96%)
+# reads that failed to align: 12789 (63.04%)
+
+samtools sort rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.bam -o rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.sorted.bam
+
+samtools index rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.sorted.bam
+
+samtools view rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.bam | cut -f1 | sort | uniq | wc -l
+7497
+
+```
+
+```{bash, eval=FALSE}
+
+samtools view rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.bam | cut -f3 | sort | uniq -c | sort -r | head
+   2703 Zm00001eb435850_T001
+    417 Zm00001eb262130_T001
+    225 Zm00001eb263940_T001
+    224 Zm00001eb439260_T001
+    218 Zm00001eb439550_T001
+    199 Zm00001eb436560_T001
+    186 Zm00001eb438200_T001
+    163 Zm00001eb436930_T001
+    152 Zm00001eb441190_T001
+
+samtools view rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.bam | cut -f3 | cut -d_ -f1 | sort | uniq > target_genes_329.txt
+# 329
+
+
+```
+
+Most of these genes are overlapping rDNA sequences.
+
+### Exclude genes that overlap with rRNA annotations
+
+```{bash, eval=FALSE}
+
+# rDNA annotation
+gff_rDNA="/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_NAM5/B73_NAM5_rRNA.gff"
+
+# Genes to remove
+bed_genes="/mnt/ceph-hdd/projects/scc_uanp_scholten/data/databases/genomes/B73_NAM5/Zm-B73-REFERENCE-NAM-5.0_Zm00001eb.1.gene.bed"
+
+module load bedtools2
+
+bedtools intersect -a $gff_rDNA $bed_genes
+401
+
+bedtools intersect -a $gff_rDNA -b $bed_genes |  cut -f1 | sort | uniq -c | sort -r
+
+118 chr6
+     15 scaf_48
+     13 scaf_82
+     12 scaf_114
+     11 scaf_107
+     10 scaf_88
+     10 scaf_181
+      9 scaf_77
+      9 scaf_258
+      9 scaf_228
+      9 scaf_214
+      8 scaf_224
+      8 scaf_219
+      8 scaf_139
+      8 scaf_126
+      7 scaf_348
+      7 scaf_298
+      7 scaf_246
+      7 scaf_229
+      7 scaf_223
+      7 scaf_194
+      6 scaf_412
+      6 scaf_398
+      6 scaf_275
+      6 scaf_237
+      5 scaf_461
+      5 scaf_362
+      5 scaf_357
+      5 scaf_273
+      5 scaf_259
+      5 scaf_174
+      4 scaf_604
+      4 scaf_585
+      4 scaf_463
+      4 scaf_332
+      4 scaf_300
+      4 scaf_241
+      3 scaf_666
+      3 scaf_370
+      3 scaf_350
+      3 scaf_183
+      3 chr1
+      2 scaf_692
+      2 scaf_623
+      2 scaf_538
+      2 scaf_443
+      1 chr10
+
+
+bedtools intersect -a $gff_rDNA -b $bed_genes -wb |  cut -f19 | cut -d';' -f1 | cut -d'=' -f2 | sort | uniq > genes_overlapping_rDNA.bed
+
+/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/genes_overlapping_rDNA.bed
+
+```
+
+396 genes overlapping rRNA
+
+```{bash, eval=FALSE}
+
+
+samtools view rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.sorted.bam > rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.sorted.sam
+
+rDNA_genes="/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/genes_overlapping_rDNA.bed"
+
+comm -12 target_genes.txt $rDNA_genes  | wc -l
+177
+
+grep -v -f $rDNA_genes rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.sorted.sam > rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.sorted.without_genes_overlapping_rDNA.sam
+
+grep -f $rDNA_genes rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.sorted.sam > rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.sorted.only_genes_overlapping_rDNA.sam
+
+wc -l rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.sorted.sam rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.sorted.without_genes_overlapping_rDNA.sam rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.sorted.only_genes_overlapping_rDNA.sam
+   7497 rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.sorted.sam
+   1196 rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.sorted.without_genes_overlapping_rDNA.sam
+   6301 rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.sorted.only_genes_overlapping_rDNA.sam
+
+cut -f1 rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.sorted.without_genes_overlapping_rDNA.sam | sort | uniq | wc -l
+1196
+
+cut -f3 rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.sorted.without_genes_overlapping_rDNA.sam |  cut -d_ -f1| sort | uniq | wc -l
+152
+
+cut -f1 rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.sorted.only_genes_overlapping_rDNA.sam | sort | uniq | wc -l
+6301
+
+cut -f3 rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.sorted.only_genes_overlapping_rDNA.sam | cut -d_ -f1 | sort | uniq | wc -l
+177
+
+
+# Remove reads mapping to the rDNA genes
+
+
+```
+
+Get sequences of the 1196 sRNAs mapping to the 152 genes
+
+```{bash, eval=FALSE}
+
+cut -f1 rRF_21_22nt_TraPR_3p_trimmed_cDNA_mapped_1_mismatch.sorted.without_genes_overlapping_rDNA.sam | sort | uniq  > seqid_1196.txt
+
+seqkit grep -n -f seqid_1196.txt rRF_21_22nt_TraPR.fa > rRF_21_22nt_TraPR_1196.fa
+
+```
+
+
+```{r}
+rRF_21_22nt_TraPR_1196 <- fasta_to_df("data/degradome/cleaveland_output/rRF_21_22nt_TraPR_1196.fa")
+
+
+```
+
+
+
+```{r}
+genes_overlapping_rDNA <- read.table("data/annotations/genes_overlapping_rDNA.bed", quote="\"", comment.char="")
+
+# Check how many left then
+genes_target_21_22nt <- read.table("data/degradome/cleaveland_output/target_genes_329.txt", quote="\"", comment.char="")
+
+length(intersect(genes_overlapping_rDNA$V1,genes_target_21_22nt$V1))
+
+```
+177/329 genes are overlapping rDNA genes
+
+```{r}
+genes_target_21_22nt_wo_rDNA <- setdiff(genes_target_21_22nt$V1,genes_overlapping_rDNA$V1)
+```
+
+152 genes not overlapping with rDNA genes
+
+```{r}
+lp <- perform_GO(genes_target_21_22nt_wo_rDNA)
+
+lp[[1]]
+lp[[2]]
+lp[[3]]
+
+```
+
+
+### Overlap with cleaveland cut
+
+
+```{r}
+list_files <- c("results_rRF_21nt_B73.txt",
+                "results_rRF_21nt_Mo17.txt",
+                "results_rRF_21nt_B73xMo17.txt",
+                "results_rRF_21nt_b131.txt",
+                "results_rRF_21nt_b131xB73.txt")
+
+list_cleaveland <- list()
+
+for (i in 1:length(list_files)){
+  list_cleaveland[[list_files[[i]]]] <- format_cleaveland_output(paste("data/degradome/cleaveland_output/analysis_rRF_21nt_TraPR_cDNA_mapped/",list_files[[i]],sep=""))
+}
+
+names(list_cleaveland) <- c("B73","Mo17","B73xMo17","b131","b131xB73")
+
+# Get all hits relative to the 1196 sRNAs
+
+list_cleaveland_sub <- lapply(list_cleaveland, \(df) {
+  df |> filter(query_seq %in% rRF_21_22nt_TraPR_1196$sequence)
+})
+
+# Check 
+```
+
+```{r}
+length(unique(unlist(lapply(list_cleaveland_sub, function(x) unique(x$geneID)))))
+# 26
+
+# Check overlap geneID
+list_geneID <- lapply(list_cleaveland_sub, function(x) unique(x$geneID))
+
+venn_obj <- venn.diagram(
+  x = list_geneID,
+  filename = NULL,
+  fill = c("#3a86d4", "#f4a259", "#5fad56", "#d6584f","red"),
+  alpha = 0.5, lty = "blank",
+  cex = 0.9,
+  cat.cex = 0.9, cat.fontface = "bold"
+)
+
+grid.newpage()
+grid.draw(venn_obj)
+```
+
+GO on the 26 genes
+
+```{r}
+list_geneID <- unique(unlist(lapply(list_cleaveland_sub, function(x) unique(x$geneID))))
+
+lp <- perform_GO(list_geneID)
+
+lp[[1]]
+lp[[2]]
+lp[[3]]
+
+```
+
+
+Check expression of these 26 genes
+
+```{r}
+# Upload the coldata file for all experiment
+coldata <- read.table ("data/rnaseq/coldata_all.txt", header=T)
+
+# Convert variables as factor
+coldata[] <- lapply(coldata, as.factor)
+
+txi <- readRDS("data/rnaseq/txi.rds")
+
+# Create a DESeq2 matrix
+dds <- DESeqDataSetFromTximport(txi,
+                  colData = coldata,
+                  design = ~ 1)
+
+lapply(list_geneID, plot_gene)
+
+```
+
+Extract plots for these 26 genes
+
+```{r}
+list_plots <- lapply(list_cleaveland_sub, \(df) {
+  df |> pull(Tplot_file_path)
+})
+
+writeLines(unlist(list_plots))
+```
+One plot looks nice => Zm00001eb243270_T001_Q=seq40965_S=599
+>seq40965
+
+TCTTCCGCTGCTCTGCGCGTC
+
+```{r}
+plot_gene("Zm00001eb243270")
+```
+
+Plot sRNA expression
+
+
+```{r}
+df_RPM_long <- readRDS("data/srnaseq/df_RPM_long.Rds")
+
+plot_srna_expression("TCTTCCGCTGCTCTGCGCGTC")
+```
+
+### Any overlap with the DMP genes?
+
+
+```{r}
+list_geneID
+
+
+list_top_DMP <- readRDS("data/rnaseq/list_top_DMP.Rds")
+list_bottom_DMP <- readRDS("data/rnaseq/list_bottom_DMP.Rds")
+
+# Create a list of genes
+list_top_DMP_geneID <- lapply(list_top_DMP, names)
+overlap_17 <- Reduce(intersect, list_top_DMP_geneID[3:6])
+
+# Create a list of genes
+list_bottom_DMP_geneID <- lapply(list_bottom_DMP, names)
+overlap_27 <- Reduce(intersect, list_bottom_DMP_geneID[3:6])
+
+intersect(list_geneID, overlap_17)
+intersect(list_geneID, overlap_27)
+
+```
+0 overlap
+
+Check where are these 26 genes on the DMP 
+
+
+```{r}
+list_26 <- unique(unlist(list_geneID))
+```
+
+
+```{r}
+
+dmp_list <- readRDS("data/rnaseq/dmp_list.Rds")
+
+list_plots <- list()
+
+for (i in 1:length(dmp_list)){
+  list_plots[[i]] <- plot_DMP(dmp_list[i], list_highlight=list_26, title=names(dmp_list[i]))
+}
+
+combined <- wrap_plots(list_plots, ncol = 2, nrow = 3)
+
+```
+
+
+Some genes have very low DMP value in some plots, let's find them
+
+```{r}
+dmp_list_subset_26 <- lapply(dmp_list, function(x) x[list_26])
+
+
+```
+
+Zm00001eb106990 has has the lowest value in b131xB73
+
+```{r}
+list_plots <- list()
+
+for (i in 1:length(dmp_list)){
+  list_plots[[i]] <- plot_DMP(dmp_list[i], list_highlight="Zm00001eb106990", title=names(dmp_list[i]))
+}
+
+combined <- wrap_plots(list_plots, ncol = 2, nrow = 3)
+
+```
+
+
+Check expression
+
+```{r}
+
+plot_gene("Zm00001eb106990")
+
+
+```
+
+
+
+
+
+Check the 3 overlapping
+
+```{r}
+list_3_genes <- Reduce(intersect, list_geneID)
+[1] "Zm00001eb173790" "Zm00001eb249110" "Zm00001eb261430"
+
+dmp_list <- readRDS("data/rnaseq/dmp_list.Rds")
+
+list_plots <- list()
+
+for (i in 1:length(dmp_list)){
+  list_plots[[i]] <- plot_DMP(dmp_list[i], list_highlight=list_3_genes, title=names(dmp_list[i]))
+}
+
+combined <- wrap_plots(list_plots, ncol = 2, nrow = 3)
+```
+
+
+
+
+### Check expression of most expressed rRFs
+
+```{r}
+rRF_21_22nt_TraPR_1196 <- fasta_to_df("data/degradome/cleaveland_output/rRF_21_22nt_TraPR_1196.fa")
+
+df_RPM_long_rRF_21_22nt <- df_RPM_long %>% filter(sequence %in% rRF_21_22nt_TraPR_1196$sequence) %>% droplevels()
+
+list_rRF_21_22nt <- df_RPM_long_rRF_21_22nt %>% arrange(desc(RPM)) %>% head(100) %>% pull(sequence) %>% unique() 
+
+writeLines(as.character(list_rRF_21_22nt))
+```
+
+TTACCCGACTAAGGAAAAGACT
+CCCGACTAAGGAAAAGACTCTC
+TAAGGAAAAGACTCTCAAGGGT
+CAAGGAAGTTGGTGAACTGATG
+CTAAGGAAAAGACTCTCAAGGG
+CCGACTAAGGAAAAGACTCTC
+CCCGACTAAGGAAAAGACTCT
+ACAACCTGGCGAACTGAAACA
+TATGTCGTGTGATTGGAGATCC
+CCGACTAAGGAAAAGACTCTCA
+TCTACATCGAGACGTCTTCTGC
+CTCGATGTAGACGAACGCGTCG
+AAGGAAAAGACTCTCAAGGGT
+AAGGAAAAGACTCTCAAGGGTA
+AAGGAAGTTGGTGAACTGATG
+TATGTCGTGTGATTGGAGATCT
+
+```{r}
+
+list_plots <- list()
+
+for (i in 1:length(list_rRF_21_22nt)){
+  list_plots[[i]] <- plot_srna_expression(as.character(list_rRF_21_22nt[[i]]))
+}
+
+```
+
+
+```{r}
+
+plot_srna_expression("CGACACGACTCTCGGCAACGG")
+plot_srna_expression("CGACACGACTCTCGGCAACG")
+plot_srna_expression("CTTGGATTTATGAAAGACGAACA")
+plot_srna_expression("CGACACGACTCTCGGCAACGGA")
+```
+
+
+### Heatmap
+
+```{r}
+
+# Import the cts matrix (not gene name is now the row name => required)
+cts <- readRDS("data/srnaseq/cts_no_b131xB73_rep1.Rds")
+
+# Upload the coldata file
+coldata <- readRDS("data/srnaseq/coldata_no_b131xB73_rep1.Rds")
+
+### Check that sample names match in both files
+all(colnames(cts) == coldata$sample)
+
+idx <- rownames(cts) %in% rRF_21_22nt_TraPR_1196$sequence
+
+cts_sub <- cts[idx,]
+
+dds <- DESeqDataSetFromMatrix(countData = cts_sub,
+                              colData = coldata,
+                              design= ~NOR)
+# Likelihood ratio test
+dds <- DESeq(dds)
+res <- results(dds)
+
+keep <- rowSums(counts(dds)) >= 10
+dds <- dds[keep, ]
+
+# Variance stabilizing transformation
+vsd <- varianceStabilizingTransformation (dds, blind = FALSE)
+vsd_mat <- assay(vsd)
+
+
+# Filter significant genes (padj < 0.05)
+sig_genes <- subset(res, padj < 0.05)
+
+mat <- counts(dds, normalized=T)
+
+# Keep only genes with som expression (otherwise, scaling will results in NaN)
+mat_cleaned <- mat[rowSums(mat) != 0,]
+ 
+
+# Transpose and z-scaled
+mat.z <- t(apply(mat_cleaned, 1, scale))
+colnames(mat.z) <- coldata$sample
+
+Heatmap(mat.z, cluster_rows = T, cluster_columns = T, 
+        column_labels = colnames(mat.z), name = "Z-score")
+```
+
+
+### Check expression of miRNA
+
+```{r}
+
+df_RPM_long_miRNA <- df_RPM_long %>% filter(sequence %in% df_miRNA$sequence) %>% droplevels()
+
+
+list_miRNA <- df_RPM_long_miRNA %>% arrange(desc(RPM)) %>% head(100) %>% pull(sequence) %>% unique() 
+
+writeLines(as.character(list_miRNA))
+TTTGGATTGAAGGGAGCTCTG
+TCGGACCAGGCTTCATTCCCC
+TGACAGAAGAGAGTGAGCAC
+TCGGACCAGGCTTCAATCCCT
+TGAAGCTGCCAGCATGATCTG
+
+plot_srna_expression("TTTGGATTGAAGGGAGCTCTG")
+plot_srna_expression("TCGGACCAGGCTTCATTCCCC")
+plot_srna_expression("TGACAGAAGAGAGTGAGCAC")
+plot_srna_expression("TCGGACCAGGCTTCAATCCCT")
+plot_srna_expression("TGAAGCTGCCAGCATGATCTG")
+
+```
+
+
 
 ## Cleaveland random subset
 
