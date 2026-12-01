@@ -3,9 +3,9 @@ title: "Maize nucleolus organizer region is involved in heterosis"
 author: "Johan Zicola"
 date: "`r format(Sys.time())`"
 output:
-  html_notebook:
-    toc: true
   github_document:
+    toc: true
+  html_notebook:
     toc: true
   html_document:
     toc: true
@@ -375,786 +375,36 @@ plot_srna_expression("TGGATGTGAGTTCACCGGAGG")
 
 
 
+# rRNA annotation
 
+I use Infernal (v1.1.5) to annotate the location of ribosomal RNA genes in the 3 assemblies:
 
+* B73 NAM5 (Hufford et al 2021, https://www.science.org/doi/10.1126/science.abg5289)
+* B73 Koren (Koren et al 2024, https://doi.org/10.1101/gr.279334.124) => near-T2T assembly
+* Mo17 CAU-2 ( Chen et al 2023, https://www.nature.com/articles/s41588-023-01419-6) => T2T assembly
 
+All 3 annotations can be found in GFF format in `data/annotations/infernal` directory.
 
-# B73 and Mo17 NOR characterization
+* B73_NAM5_rRNA.gff
+* B73_T2T_rRNA.gff
+* Mo17_CAU2_rRNA.gff
 
+## Install Infernal
 
-## rRNA annotation with barrnap
+Annotate rRNA genes using Infernal. Check documentation: https://eddylab.org/infernal/Userguide.pdf
 
-barrnap (v0.9) used in 2026 for annotation in plant https://www.nature.com/articles/s41597-026-07134-1#Abs1q
+Rfam numbers:
 
-*NB: Note that the version v1.10.6 does not offer eukaryotic mode (euk) but only fun/arc/bac. I tried it and it misses all 28S subunits and most 5.8S subunits. Do use v0.9 instead (supports eukaryotes).*
-
-Website: https://github.com/tseemann/barrnap
-
-```{bash, eval=FALSE}
-
-conda create -n barrnap_v09 -c bioconda -c conda-forge barrnap=0.9
-
-source activate barrnap_v09
-
-barrnap --help
-Synopsis:
-  barrnap 0.9 - rapid ribosomal RNA prediction
-Author:
-  Torsten Seemann
-Usage:
-  barrnap [options] chr.fa
-  barrnap [options] < chr.fa
-  barrnap [options] - < chr.fa
-Options:
-  --help            This help
-  --version         Print version and exit
-  --citation        Print citation for referencing barrnap
-  --kingdom [X]     Kingdom: arc euk mito bac (default 'bac')
-
-
-```
-
-
-## B73 NAM5
-
-B73 NAM5 assembly was described in [Hufford et al 2021](https://www.science.org/doi/full/10.1126/science.abg5289) and is based on PacBio long combbined with Illumina short-read data, and scaffolded with Bionano optical maps.
+* 18S (RF01960)
+* 5.8S (RF00002)
+* 25S/28S (RF02543)
+* 5S (RF00001)
 
 ```{bash, eval=FALSE}
 
-source activate barrnap_v09
-
-cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_NAM5
-
-# Get fasta of B73 NAM5
-wget https://download.maizegdb.org/Zm-B73-REFERENCE-NAM-5.0/Zm-B73-REFERENCE-NAM-5.0.fa.gz
-
-input_fasta="/mnt/ceph-hdd/projects/scc_uanp_scholten/data/databases/genomes/B73_NAM5/Zm-B73-REFERENCE-NAM-5.0.fa"
-
-srun -p scc-cpu --cpus-per-task=8 --time=04:00:00 barrnap --threads 8 --kingdom euk --outseq B73_NAM5_rRNA.fa  < $input_fasta > B73_NAM5_rRNA.gff
-
-wc -l B73_NAM5_rRNA.gff
-2796 B73_NAM5_rRNA.gff
-
-# If partial removed
-grep -v "partial" B73_NAM5_rRNA.gff | wc -l
-2507
-
-# Distribution on the 10 chromosomes
-cut -f1  B73_NAM5_rRNA.gff | grep "chr" | sort | uniq -c
-      7 chr1
-      6 chr10
-    221 chr2
-      2 chr3
-      4 chr4
-      4 chr5
-    793 chr6
-      4 chr7
-      1 chr8
-      3 chr9
-
-# Number for each type
-grep "5S" B73_NAM5_rRNA.gff | wc -l
-708
-
-grep "5.8" B73_NAM5_rRNA.gff | wc -l
-780
-
-grep "18S" B73_NAM5_rRNA.gff | wc -l
-700
-
-grep "28S" B73_NAM5_rRNA.gff | wc -l
-776
-
-# Without partial alignment
-grep "5S" B73_NAM5_rRNA.gff | grep -v "partial" | wc -l
-701
-
-grep "5.8" B73_NAM5_rRNA.gff | grep -v "partial" | wc -l
-751
-
-grep "18S" B73_NAM5_rRNA.gff | grep -v "partial" | wc -l
-777
-
-grep "28S" B73_NAM5_rRNA.gff | grep -v "partial" | wc -l
-1198
-
-```
-
-
-
-### NOR coordinates
-
-The gff file `B73_NAM5_rRNA.gff` can be loaded on a Jbrowse running B73 NAM5 genome and the subunits can clearly be seed on chromosome 6:
-
-![](images/snapshot_JBrowse_barrnap_annotation.png)
-Based on the location of the rDNA subunits, we can define the NOR as located  at chr6:16737500-23875000 so a size of 7,137,500 bp (7.1 Mb).
-
-```{bash, eval=FALSE}
-
-echo -e "chr6\t16737500\t23875000" > NOR.bed
-
-```
-
-
-```{r}
-chr <- c("chr6")
-start <- c("1")
-end <- c("181357234")
-centromere <- c("59037500")
-chromoMap_file <- data.frame(chr, as.integer(start), as.integer(end), as.integer(centromere))
-
-NOR <- data.frame(V1=c("NOR"),
-V2=c("chr6"),
-V3=as.integer(16737500),
-V4=as.integer(23875000),
-V5=c("NOR"))
-
-chromoMap(list(chromoMap_file), list(NOR), segment_annotation = TRUE, export.options = T)
-
-```
-
-![](images/chromomap_NOR_B73_NAM5.png)
-
-Identify number of copies upstream and downstream of RegionA
-
-```{bash, eval=FALSE}
-
-
-# Remove features with partial alignements
-grep -v "partial" B73_NAM5_rRNA.gff > B73_NAM5_rRNA.no_partial.gff
-
-module load gcc bedtools2
-
-echo -e "chr6\t16737500\t17943648" > NOR_upstream_regionA.bed
-
-echo -e "chr6\t20830948\t23875000" > NOR_downstream_regionA.bed
-
-bedtools intersect -a B73_NAM5_rRNA.no_partial.gff -b NOR_upstream_regionA.bed > B73_NAM5_rRNA_NOR_upstream_regionA.gff
-
-bedtools intersect -a B73_NAM5_rRNA.no_partial.gff -b NOR_downstream_regionA.bed > B73_NAM5_rRNA_NOR_downstream_regionA.gff
-
-grep "18S" B73_NAM5_rRNA_NOR_upstream_regionA.gff | wc -l
-89
-
-grep "18S" B73_NAM5_rRNA_NOR_downstream_regionA.gff | wc -l
-138
-
-```
-
-About 89 copies upstream of RegionA and 138 full copies downstream of RegionA
-
-
-
-### 5S clusters on chromosome 2
-
-![](images/snapshot_5S_cluster_chr2_B73_NAM5.png)
-
-Look at the coordinates of the first and last annotated copies Jbrowse.
-
-```{bash, eval=FALSE}
-sort -k1,4n B73_NAM5_rRNA.gff | grep "5S" | grep "chr2" | grep -v "partial" | head -n 1
-chr2    barrnap:0.9     rRNA    227610723       227610838       4.5e-27 +       .       Name=5S_rRNA;product=5S ribosomal RNA
-
-sort -k1,4n B73_NAM5_rRNA.gff | grep "5S" | grep "chr2" | grep -v "partial" | tail -n 1
-chr2    barrnap:0.9     rRNA    227688319       227688429       2e-19   +       .       Name=5S_rRNA;product=5S ribosomal RNA
-
-sort -k1,4n B73_NAM5_rRNA.gff | grep "5S" | grep "chr2" | grep -v "partial" | wc -l
-210
-
-```
-
-210 5S rRNA genes annotated, starting from chr2:227610723 to chr2:227688429
-
-227688429-227610723 = 77,706 bp
-
-It seems the 5S cluster on chr2 spans 34,6 Mb
-
-```{r}
-require(chromoMap)
-
-chr <- c("chr2")
-start <- c("1")
-end <- c("243675191")
-centromere <- c("96730000")
-
-chromoMap_file <- data.frame(chr, as.integer(start), as.integer(end), as.integer(centromere))
-
-annotation <- data.frame(V1="cluster_5S",V2="chr2",V3=227610723,V4=227688429)
-
-chromoMap(list(chromoMap_file),list(annotation), segment_annotation = TRUE)
-```
-
-
-![](images/chromomap_5S_B73_NAM5.png)
-
-
-
-
-
-
-### rDNA copies in scaffolds
-
-B73 NAM5 contains 675 scaffolds, sequences that could not be assigned to any of the 10 chromosomes due to their complexity/repetitiveness. These sequences also contain annotated rDNA subunits.
-
-```{bash, eval=FALSE}
-
-samtools faidx Zm-B73-REFERENCE-NAM-5.0.fa
-
-grep "scaf" Zm-B73-REFERENCE-NAM-5.0.fa.fai | wc -l
-675
-
-# Extract scaffold sequences
-seqkit grep -n -r -p "scaf_*" Zm-B73-REFERENCE-NAM-5.0.fa > scaffolds.fa
-
-seqkit stats scaffolds.fa
-file          format  type  num_seqs     sum_len  min_len   avg_len  max_len
-scaffolds.fa  FASTA   DNA        675  50,229,189   30,084  74,413.6  712,123
-
-grep "scaf_" B73_NAM5_rRNA.gff  | wc -l
-1750
-
-grep "scaf_" B73_NAM5_rRNA.gff  | cut -f1 | sort | uniq | wc -l
-85
-
-# Number of scaffolds with 5S
-grep "scaf_" B73_NAM5_rRNA.gff  | grep "5S" | cut -f1 | sort | uniq | wc -l
-2
-
-# Number of copies
-grep "scaf_" B73_NAM5_rRNA.gff  | grep "5S" | wc -l
-492
-
-# Number of scaffolds with 18S, 5.8S, 28S
-grep "scaf_" B73_NAM5_rRNA.gff  | grep "18S" | cut -f1 | sort | uniq | wc -l
-81
-grep "scaf_" B73_NAM5_rRNA.gff  | grep "28S" | cut -f1 | sort | uniq | wc -l
-77
-grep "scaf_" B73_NAM5_rRNA.gff  | grep "5.8S" | cut -f1 | sort | uniq | wc -l
-44
-
-# Number of copies
-grep "scaf_" B73_NAM5_rRNA.gff  | grep "28S" | wc -l
-469
-
-grep "scaf_" B73_NAM5_rRNA.gff  | grep "18S" | wc -l
-423
-
-grep "scaf_" B73_NAM5_rRNA.gff  | grep "5.8S" | wc -l
-366
-```
-
-85/675 scaffolds contain annotated rDNA subunits. Only two contigs contain 5S repeats while others contain either 5.8S, 28S, or 18S subunits.
-
-Scaffolds with higher number of 45S repeats
-
-```{bash, eval=FALSE}
-grep "scaf_" B73_NAM5_rRNA.gff  | grep "18S"  | cut -f1 | sort | uniq -c | sort | tail -n 10
-     10 scaf_174
-     10 scaf_181
-     11 scaf_114
-     11 scaf_126
-     11 scaf_139
-     12 scaf_107
-     13 scaf_88
-     14 scaf_77
-     14 scaf_82
-     18 scaf_48
-
-```
-
-
-If I remove scaffolds containing only partial alignments:
-
-```{bash, eval=FALSE}
-
-grep "scaf_" B73_NAM5_rRNA.gff  | grep "18S"  | grep -v "partial" | cut -f1 | sort | uniq -c  | wc -l
-44
-
-grep "scaf_" B73_NAM5_rRNA.gff  | grep "28S"  | grep -v "partial" | cut -f1 | sort | uniq -c  | wc -l
-44
-
-grep "scaf_" B73_NAM5_rRNA.gff  | grep "5.8S"  | grep -v "partial" | cut -f1 | sort | uniq -c  | wc -l
-44
-
-```
-
-I have 44 scaffolds that seem to contain complete subunit sequences. Assess the size of the contigs containing annotated 45S subunits to define how much of the NOR may be missing on B73 NAM5 chromosome 6
-
-```{bash, eval=FALSE}
-
-grep "scaf_" B73_NAM5_rRNA.gff  | grep "28S" | grep -v "partial" | cut -f1 | sort | uniq > id_scaffold_28S.txt
-
-seqkit grep -n -f /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_NAM5/id_scaffold_28S.txt scaffolds.fa > scaffolds_28S.fa
-
-seqkit stats scaffolds_28S.fa
-file              format  type  num_seqs    sum_len  min_len   avg_len  max_len
-scaffolds_28S.fa  FASTA   DNA         44  3,314,854   31,211  75,337.6  159,682
-
-```
-
-The 44 scaffolds containing annotated 28S represent 3.3 Mb while the annotated NOR (including RegionA) is about 7,9 Mb.
-
-
-### A/T polymorphisms
-
-Check how many copies of each types in NOR and scaffolds
-
-```
->A allele
-CTTGAAAATCCGGAGGACCGAATA
-> T allele
-CTTGAAAATCCGGAGGACCGAATT
-```
-
-#### NOR
-
-```{bash, eval=FALSE}
-
-module load gcc bedtools2 bowtie
-
-cd /mnt/ceph-hdd/projects/scc_uanp_scholten/data/databases/genomes/B73_NAM5/
-
-mkdir NOR
-
-cd NOR
-
-echo -e "chr6\t16737500\t23875000" > NOR.bed
-
-bedtools getfasta -fi ../Zm-B73-REFERENCE-NAM-5.0.fa -bed NOR.bed > NOR.fa
-
-srun -p scc-cpu --cpus-per-task=8 --mem=8G --time=01:00:00 bowtie-build \
-  -f NOR.fa NOR_B73_NAM5 &
-
-
-bowtie -x NOR_B73_NAM5 -a -v 0 -c CTTGAAAATCCGGAGGACCGAATA > /dev/null
-# reads processed: 1
-# reads with at least one alignment: 1 (100.00%)
-# reads that failed to align: 0 (0.00%)
-Reported 184 alignments
-
-
-# Map the reads without any mismatch allowed
-bowtie -x NOR_B73_NAM5 -a -v 0 -c CTTGAAAATCCGGAGGACCGAATT > /dev/null
-# reads processed: 1
-# reads with at least one alignment: 1 (100.00%)
-# reads that failed to align: 0 (0.00%)
-Reported 42 alignments
-
-
-
-```
-
-Within the NOR, 42 18S subunits have  184 (81%) have the A allele and 42 (19%) have the T alleles .
-
-
-
-
-#### Scaffolds
-
-```{bash, eval=FALSE}
-
-cd /mnt/ceph-hdd/projects/scc_uanp_scholten/data/databases/genomes/B73_NAM5/scaffolds
-
-module load gcc bowtie samtools
-
-srun -p scc-cpu --cpus-per-task=4 --mem=16G --time=02:00:00 bowtie-build \
-  -f scaffolds_28S.fa scaffolds_28S_B73_NAM5 &
-
-# Map the reads without any mismatch allowed
-
-bowtie -x scaffolds_28S_B73_NAM5 -a -v 0 -c CTTGAAAATCCGGAGGACCGAATA > /dev/null
-# reads processed: 1
-# reads with at least one alignment: 1 (100.00%)
-# reads that failed to align: 0 (0.00%)
-Reported 71 alignments
-
-bowtie -x scaffolds_28S_B73_NAM5 -a -v 0 -c CTTGAAAATCCGGAGGACCGAATT > /dev/null
-# reads processed: 1
-# reads with at least one alignment: 1 (100.00%)
-# reads that failed to align: 0 (0.00%)
-Reported 288 alignments
-
-
-```
-
-288 copies with A allele (20%) and 71 with T allele (80%).
-
-
-Concatenate all fasta and re-annotate for visualization
-
-```{bash, eval=FALSE}
-# Concatenate all sequences into one
-grep -v "^>" scaffolds_28S.fa | tr --delete '\n' | fold > scaffolds_28S_concat.fa
-
-# Add fasta header
-sed -i '1 i\>scaffolds_28S' scaffolds_28S_concat.fa
-
-seqkit stats scaffolds_28S_concat.fa
-
-seqkit stats scaffolds_28S_concat.fa
-file                     format  type  num_seqs    sum_len    min_len    avg_len    max_len
-scaffolds_28S_concat.fa  FASTA   DNA          1  3,314,854  3,314,854  3,314,854  3,314,854
-
-source activate barrnap_v09
-
-srun -p scc-cpu --cpus-per-task=4 --time=01:00:00 barrnap --threads 4 --kingdom euk --outseq scaffolds_28S_concat_rRNA.fa  < scaffolds_28S_concat.fa > scaffolds_28S_concat_rRNA.gff &
-
-```
-
-## B73 near-T2T (Koren et al 2024)
-
-Near telomere-to-telomere (T2T) assembly of B73 was published in [Koren et al 2024](http://genome.cshlp.org/content/34/11/1919). This assembly is based ONT Duplex data.
-
-```{bash, eval=FALSE}
-
-# Download assembly
-https://obj.umiacs.umd.edu/marbl_publications/duplex/Zea_mays_B73/asm.fasta
-
-mv asm.fasta B73_T2T.fa 
-
-samtools faidx B73_T2T.fa
-
-cut -f1,2 B73_T2T.fa.fai
-chr1    309607410
-chr10   152523392
-chr2    244512530
-chr5    229358312
-chr6    196398069
-chr6_un1        1568390
-chr6_un2        192809
-chr6_un3        254180
-chr6_un4        113172
-chr7    209623059
-chr8    204097842
-chr9    169207087
-chrChrloroplast 141779
-chrMitochondia  569628
-chrrDNA 8794
-chr4    250373149
-chr3_v2 238043907
-
-```
-
-The chr6 is split into 5 files, suggesting the NOR could not be assembled in a single contig.
-
-```{bash, eval=FALSE}
-
-# Annotate rDNA
-source activate barrnap_v09
-
-srun -p scc-cpu --cpus-per-task=8 --time=04:00:00 barrnap --threads 8 --kingdom euk --outseq B73_T2T_rRNA.fa  < B73_T2T.fa > B73_T2T_rRNA.gff
-
-# Remove partially mapping rRNA units
-grep -v "partial" B73_T2T_rRNA.gff > B73_T2T_rRNA.complete.gf
-
-grep "chr6" B73_T2T_rRNA.complete.gff | grep "28S" | wc -l
-451
-
-
-grep "chr6" B73_T2T_rRNA.complete.gff | grep "28S" | cut -f1 | sort | uniq -c
-    209 chr6
-    178 chr6_un1
-     22 chr6_un2
-     29 chr6_un3
-     13 chr6_un4
-
-grep "28S" B73_T2T_rRNA.complete.gff | cut -f1 | sort | uniq -c
-      1 chr10
-    209 chr6
-    178 chr6_un1
-     22 chr6_un2
-     29 chr6_un3
-     13 chr6_un4
-      1 chrrDNA
-
-
-grep "18S" B73_T2T_rRNA.complete.gff | cut -f1 | sort | uniq -c
-      1 chr10
-    206 chr6
-    178 chr6_un1
-     21 chr6_un2
-     28 chr6_un3
-     13 chr6_un4
-      1 chrrDNA
-      
-grep "5.8S" B73_T2T_rRNA.complete.gff | cut -f1 | sort | uniq -c
-      1 chr10
-    221 chr6
-    178 chr6_un1
-     22 chr6_un2
-     29 chr6_un3
-     13 chr6_un4
-      1 chrrDNA
-
-
-# Size of the chr6 scaffolds (chr6_un)
-
-```
-
-The T2T B73 assembly has 451 28S subunits, with 209 annotated on chr6 and the 242 others split into 4 chr6 contigs (chr6_un[1-4]). One subunit is annotated on chr10.
-
-### NOR coordinates
-
-Based on JBrowse visualization of B73_T2T_rRNA.gff on chr6, the NOR is located at chr6:30750000-37600000 (6.85 Mb) and RegionA is located at chr6:31600000-34720000 (3.12 Mb).
-
-```{bash, eval=FALSE}
-
-echo -e "chr6\t30750000\t37600000" > NOR_B73_T2T.bed
-
-echo -e "chr6\t31600000\t34720000" > RegionA_B73_T2T.bed
-
-```
-
-
-```{r}
-
-chr <- c("chr6")
-start <- c("1")
-end <- c("196398069")
-chromoMap_file <- data.frame(chr, as.integer(start), as.integer(end))
-
-NOR <- data.frame(V1=c("NOR"),
-V2=c("chr6"),
-V3=as.integer(30750000),
-V4=as.integer(37600000),
-V5=c("NOR"))
-
-chromoMap(list(chromoMap_file), list(NOR), segment_annotation = TRUE)
-
-```
-
-![](images/chromomap_NOR_B73_T2T_Koren.png)
-
-
-
-
-### A/T polymorphisms
-
-Check how many copies of each types in NOR and scaffolds
-
->A allele
-CTTGAAAATCCGGAGGACCGAATA
-> T allele
-CTTGAAAATCCGGAGGACCGAATT
-
-Check A/T polymorphism
-
-```{bash, eval=FALSE}
-
-# Get chr6 and chr6_un contigs
-grep "chr6" B73_T2T_rRNA.complete.gff | grep "28S" | cut -f1 | sort | uniq > name_chr6.txt
-
-seqkit grep -r -n -f name_chr6.txt B73_T2T.fa > B73_T2T_chr6.fa
-
-srun -p scc-cpu --cpus-per-task=8 --mem=8G --time=01:00:00 bowtie-build \
-  -f B73_T2T_chr6.fa B73_T2T_chr6 &
-
-## Allele A
-# Only chr6
-bowtie -x B73_T2T_chr6 -a -v 0 -c CTTGAAAATCCGGAGGACCGAATA | grep -w "chr6" | wc -l
-198
-
-# Only chr6_un[1-4]
-bowtie -x B73_T2T_chr6 -a -v 0 -c CTTGAAAATCCGGAGGACCGAATA | grep "chr6_un" | wc -l
-220
-
-## Allele T
-# Only chr6
-bowtie -x B73_T2T_chr6 -a -v 0 -c CTTGAAAATCCGGAGGACCGAATT | grep -w "chr6" | wc -l
-3
-
-# Only chr6_un[1-4]
-bowtie -x B73_T2T_chr6 -a -v 0 -c CTTGAAAATCCGGAGGACCGAATT | grep "chr6_un" | wc -l
-21
-
-# Using whole genome
-srun -p scc-cpu --cpus-per-task=8 --mem=8G --time=02:00:00 bowtie-build   -f B73_T2T.fa B73_T2T &
-
-bowtie -x B73_T2T -a -v 0 -c CTTGAAAATCCGGAGGACCGAATA > /dev/null
-# reads processed: 1
-# reads with at least one alignment: 1 (100.00%)
-# reads that failed to align: 0 (0.00%)
-Reported 419 alignments
-
-bowtie -x B73_T2T -a -v 0 -c CTTGAAAATCCGGAGGACCGAATT > /dev/null
-# reads processed: 1
-# reads with at least one alignment: 1 (100.00%)
-# reads that failed to align: 0 (0.00%)
-Reported 25 alignments
-
-
-```
-
-For this B73 assembly, we get 418 28S copies with the A allele (95%) and 24 copies with the T allele (5%), which is largely different from the B73 NAM5 assembly (about 50-50).
-
-It is very suspicious that so few copies with the T alleles were found while SNP calling on WGS data seem to indicate a ratio of about 70% A and 30% T ([Liu et al 2017](https://www.nature.com/articles/srep42444)). I don't trust the NOR of this B73 T2T assembly.
-
-
-## Mo17 CAU 2 rDNA annotation
-
-A telomere-to-telomere assembly of Mo17 was released in 2023 with the paper [Chen et al., 2023](https://www.nature.com/articles/s41588-023-01419-6). This assembly is named Zm-Mo17-REFERENCE-CAU-2.0.
-
-
-```{bash, eval=FALSE}
-# Download Mo17 CAU 2 assembly
-wget https://download.maizegdb.org/Zm-Mo17-REFERENCE-CAU-2.0/Zm-Mo17-REFERENCE-CAU-2.0.fa.gz
-
-gunzip Zm-Mo17-REFERENCE-CAU-2.0.fa.gz
-
-source activate barrnap_v09
-
-srun -p scc-cpu --cpus-per-task=8 --time=04:00:00 barrnap --threads 8 --kingdom euk --outseq Mo17_CAU_2_rRNA.fa  < Zm-Mo17-REFERENCE-CAU-2.0.fa > Mo17_CAU_2_rRNA.gff
-
-
-wc -l Mo17_CAU_2_rRNA.gff
-10400 Mo17_CAU_2_rRNA.gff
-
-# If partial removed
-grep -v "partial" Mo17_CAU_2_rRNA.gff | wc -l
-10328
-
-# Distribution on the 10 chromosomes
-cut -f1  Mo17_CAU_2_rRNA.gff | grep "chr" | sort | uniq -c
-      5 chr1
-      7 chr10
-   1381 chr2
-      1 chr3
-      3 chr4
-      1 chr5
-   9000 chr6
-      1 chr8
-
-# Number for each type
-grep "5S" Mo17_CAU_2_rRNA.gff | wc -l
-1379
-
-grep "5.8" Mo17_CAU_2_rRNA.gff | wc -l
-3619
-
-grep "18S" Mo17_CAU_2_rRNA.gff | wc -l
-3015
-
-grep "28S" Mo17_CAU_2_rRNA.gff | wc -l
-3021
-
-
-# Without partial alignment
-grep "5S" Mo17_CAU_2_rRNA.gff | grep -v "partial" | wc -l
-1370
-
-grep "5.8S" Mo17_CAU_2_rRNA.gff | grep -v "partial" | wc -l
-2983
-
-grep "18S" Mo17_CAU_2_rRNA.gff | grep -v "partial" | wc -l
-2993
-
-grep "28S" Mo17_CAU_2_rRNA.gff | grep -v "partial" | wc -l
-2981
-
-```
-
-Mo17 CAU 2 has about 3000 45S copies while B73 NAM5 800, so a fold-change of about 4 between the two genotypes.
-
-### NOR coordinates
-
-The gff file `Mo17_CAU_2_rRNA.gff` can be loaded on a Jbrowse running Mo17 CAU genome and the subunits can clearly be seed on chromosome 6:
-
-Coordinates: chr6:17925000-44750000 (26,8 Mb)
-
-```{bash, eval=FALSE}
-echo -e "chr6\t17925000\t44750000" > NOR_Mo17.bed
-
-```
-
-We can see 3 clusters of different positions
-
-```{bash, eval=FALSE}
-
-# Size 8900056
-echo -e "chr6\t17925000\t26825056\tcluster1\t.\t-" > NOR_Mo17_cluster1.bed
-
-# Size 3420719
-echo -e "chr6\t26825056\t30245775\tcluster2\t.\t+" > NOR_Mo17_cluster2.bed
-
-# 14504225
-echo -e "chr6\t30245775\t44750000\tcluster3\t.\t-" > NOR_Mo17_cluster3.bed
-
-cat NOR_Mo17_cluster* > NOR_Mo17_clusters.bed
-```
-
-
-```{r}
-
-chr <- c("chr6")
-start <- c("1")
-end <- c("201729004")
-centromere <- c("80000000")
-chromoMap_file <- data.frame(chr, as.integer(start), as.integer(end), as.integer(centromere))
-
-NOR <- data.frame(V1=c("NOR"),
-V2=c("chr6"),
-V3=as.integer(17925000),
-V4=as.integer(44750000),
-V5=c("NOR"))
-
-chromoMap(list(chromoMap_file), list(NOR), segment_annotation = TRUE)
-
-```
-
-![](images/chromomap_NOR_Mo17_CAU2.png)
-
-
-### A/T polymorphisms
-
-Check how many copies of each types in NOR and scaffolds
-
->A allele
-CTTGAAAATCCGGAGGACCGAATA
-> T allele
-CTTGAAAATCCGGAGGACCGAATT
-
-
-```{bash, eval=FALSE}
-
-module load gcc bowtie
-
-srun -p scc-cpu --cpus-per-task=8 --mem=8G --time=02:00:00 bowtie-build \
-  -f Zm-Mo17-REFERENCE-CAU-2.0.fa Mo17_CAU_2 &
-
-bowtie -x Mo17_CAU_2 -a -v 0 -c CTTGAAAATCCGGAGGACCGAATA > /dev/null
-# reads processed: 1
-# reads with at least one alignment: 1 (100.00%)
-# reads that failed to align: 0 (0.00%)
-Reported 2914 alignments
-
-bowtie -x Mo17_CAU_2 -a -v 0 -c CTTGAAAATCCGGAGGACCGAATA | grep "chr6"    bucket 4: 60%
-| wc -l
-# reads processed: 1
-# reads with at least one alignment: 1 (100.00%)
-# reads that failed to align: 0 (0.00%)
-Reported 2914 alignments
-2913
-
-
-bowtie -x Mo17_CAU_2 -a -v 0 -c CTTGAAAATCCGGAGGACCGAATT > /dev/null
-# reads processed: 1
-# reads with at least one alignment: 0 (0.00%)
-# reads that failed to align: 1 (100.00%)
-No alignments
-
-```
-
-# rRNA annotation with infernal
-
-I notice the the rRNA annotation from barrnap are showing a 25S unit that overlap with the 5.8S. It is unexpected.
-
-Check documentation: https://eddylab.org/infernal/Userguide.pdf
-
-18S (RF01960)
-5.8S (RF00002)
-25S/28S (RF02543)
-
-```{bash, eval=FALSE}
+# Get tutorial
+cd /user/zicola/u14929/SCRIPTS/
+git clone https://github.com/EddyRivasLab/infernal.git
 
 # Install infernal (v1.1.5)
 conda create -n infernal -c bioconda -c conda-forge 
@@ -1178,6 +428,17 @@ cmfetch -f Rfam.cm <(printf "RF00002") > rDNA_5_8S.cm
 cmfetch -f Rfam.cm <(printf "RF02543") > rDNA_25S.cm
 cmfetch -f Rfam.cm <(printf "RF00001") > rDNA_5S.cm
 
+# Check size sequences
+grep "RF01960" -A 4 Rfam.cm | grep "CLEN"
+CLEN     1831
+grep "RF00002" -A 4 Rfam.cm | grep "CLEN"
+CLEN     154
+grep "RF02543" -A 4 Rfam.cm | grep "CLEN"
+CLEN     3401
+grep "RF00001" -A 4 Rfam.cm | grep "CLEN"
+CLEN     120
+
+# Compress and index
 cmpress rDNA_18S.cm
 cmpress rDNA_5_8S.cm
 cmpress rDNA_25S.cm
@@ -1185,7 +446,6 @@ cmpress rDNA_5S.cm
 
 # cmfetch -f Rfam.cm <(printf "RF01960\nRF00002\nRF02543\n") > rDNA_45S.cm
 # cmpress rDNA_45S.cm
-
 
 head rDNA_25S.cm
 INFERNAL1/a [1.1.5 | Sep 2023]
@@ -1236,176 +496,64 @@ ALPH     RNA
 RF       no
 ```
 
+
+## Script Infernal to GFF
+
+`infernal_to_gff.sh` 
+
+Convert output in gff format. The coordinates are reverse when on second strand. Add "information"note=" when infernal call only a partial alignment.
+
 ```{bash, eval=FALSE}
 
-cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_NAM5
+#!/bin/bash
 
-mkdir test_infernal
+# Usage:
+# ./infernal_to_gff.sh infernal.tblout [rRNA_type]
 
-# barrnap annotated 13 18S repeats in scaffolds 88
+if [ $# -lt 1 ] || [ $# -gt 2 ]; then
+    echo "Usage: $0 infernal.tblout [rRNA_type]"
+    exit 1
+fi
 
-grep "scaf_88" B73_NAM5_rRNA.gff | grep "18S" | wc -l
-13
+INPUT="$1"
+rRNA_type="$2"
 
-seqkit grep -n -p "scaf_88" /mnt/ceph-hdd/projects/scc_uanp_scholten/data/databases/genomes/B73_NAM5/Zm-B73-REFERENCE-NAM-5.0.fa > scaf_88.fa
+if [ ! -f "$INPUT" ]; then
+    echo "Error: Input file not found: $INPUT"
+    exit 1
+fi
 
-# --cut_ga. Applies Rfam family-specific gathering cutoffs to filter out false positives.
-# --rfam & --nohmmonly. Uses Rfam fast heuristic filters while forcing full covariance model scoring on candidate hits.
-# --tblout. Outputs a clean tabular file with target chromosome, coordinates, strand, E-value, and bit score.
-# Coordinates (start and end) are 1-based
+awk -v name="$rRNA_type" '{
+    start = $8
+    end = $9
+    strand = $10
+    note = $11
+    score= $16
 
-cmsearch \
-  --cpu 6 \
-  --cut_ga \
-  --rfam \
-  --fmt 1 \
-  --nohmmonly \
-  --tblout scaf_88_18S_fmt1.tblout \
-  -o /dev/null \
-  ~/Rfam/rDNA_18S.cm \
-  scaf_88.fa
-
-grep SSU_rRNA_eukarya test_infernal/maize_45S_subunits.tblout | wc -l
-13
-
-
-# COmpare for 18S
-grep SSU_rRNA_eukarya test_infernal/maize_45S_subunits.tblout | sort -k8n
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831     4733     6541      +    no    1 0.51   0.0 1715.6         0 !   -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    13549    15359      +    no    1 0.51   0.0 1776.8         0 !   -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    22555    24365      +    no    1 0.51   0.0 1776.8         0 !   -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    31376    33186      +    no    1 0.51   0.0 1776.8         0 !   -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    40173    41983      +    no    1 0.51   0.0 1723.1         0 !   -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    48981    50790      +    no    1 0.51   0.0 1770.6         0 !   -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    57774    59584      +    no    1 0.51   0.0 1776.8         0 !   -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    66783    68603      +    no    1 0.51   0.0 1580.3         0 !   -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    75876    77692      +    no    1 0.51   0.0 1725.2         0 !   -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    84880    86690      +    no    1 0.51   0.0 1776.8         0 !   -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    93886    95696      +    no    1 0.51   0.0 1776.8         0 !   -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831   102885   104695      +    no    1 0.51   0.0 1776.8         0 !   -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831   111690   113500      +    no    1 0.51   0.0 1776.8         0 !   -
-
-grep "scaf_88" B73_NAM5_rRNA.gff | grep "18S" 
-scaf_88 barrnap:0.9     rRNA    4734    6540    0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    13550   15358   0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    22556   24364   0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    31377   33185   0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    40174   41982   0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    48982   50789   0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    57775   59583   0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    66784   68602   0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    75877   77691   0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    84881   86689   0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    93887   95695   0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    102886  104694  0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    111691  113499  0       +       .       Name=18S_rRNA;product=18S ribosomal RNA
-
-# Same output but offset of 1 nt
-
-# Compare for 25S
-grep LSU_rRNA_eukarya test_infernal/maize_45S_subunits.tblout | sort -k8n
-scaf_88              -         LSU_rRNA_eukarya     RF02543    cm     1712     3401        1     1674      +    5    2 0.57  12.3 1487.1         0 !   -
-scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401     7144    10543      +    no    1 0.59  88.8 3019.7         0 !   -
-scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401    15958    19340      +    no    1 0.59  88.7 3234.2         0 !   -
-scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401    24964    28346      +    no    1 0.59  88.7 3234.2         0 !   -
-scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401    33786    37184      +    no    1 0.59  87.8 3020.3         0 !   -
-scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401    42584    45981      +    no    1 0.59  88.4 3134.5         0 !   -
-scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401    51390    54773      +    no    1 0.59  88.7 3227.9         0 !   -
-scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401    60184    63567      +    no    1 0.59  88.5 3227.1         0 !   -
-scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401    69209    72633      +    no    1 0.59  89.8 2837.5         0 !   -
-scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401    78292    81676      +    no    1 0.59  88.9 3229.9         0 !   -
-scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401    87289    90671      +    no    1 0.59  88.7 3234.2         0 !   -
-scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401    96295    99677      +    no    1 0.59  88.7 3234.2         0 !   -
-scaf_88              -         LSU_rRNA_eukarya     RF02543    cm        1     3401   105294   108684      +    no    1 0.59  88.8 3174.0         0 !   -
-
-
-grep "scaf_88" B73_NAM5_rRNA.gff | grep "28S" 
-scaf_88 barrnap:0.9     rRNA    6       1656    0       +       .       Name=28S_rRNA;product=28S ribosomal RNA (partial);note=aligned only 56 percent of the 28S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    6759    10525   0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    15574   19322   0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    24580   28328   0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    33402   37166   0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    42199   45963   0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    51006   54755   0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    59800   63549   0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    68822   72615   0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    77908   81658   0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    86905   90653   0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    95911   99659   0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
-scaf_88 barrnap:0.9     rRNA    104910  108666  0       +       .       Name=28S_rRNA;product=28S ribosomal RNA
-
-# Infernal recognized truncated repeat
+    if (end < start) {
+        start = $9
+        end = $8
+    }
+    
+    if (note != "no") {
+      note="truncated"
+      printf "%s\tcmsearch:1.1.5\trRNA\t%s\t%s\t%s\t%s\t.\tName=%s;Note=%s\n", $1, start, end, score, strand, name, note
+    } else {
+      printf "%s\tcmsearch:1.1.5\trRNA\t%s\t%s\t%s\t%s\t.\tName=%s\n", $1, start, end, score, strand, name
+    }
+    
+}' <(grep -v "^#" $INPUT | sed 's/  */\t/g') | sort -k1,1 -k4,4n 
 
 ```
 
-Same number of copies found by the two software but the start of the 25S start later in infernal. There is also an offset of 1 bp for start and end between barrnap and infernal.
+## B73 NAM5
 
-
-Compare formats
-
-```{bash, eval=FALSE}
-
-# --cut_ga. Applies Rfam family-specific gathering cutoffs to filter out false positives.
-# --rfam & --nohmmonly. Uses Rfam fast heuristic filters while forcing full covariance model scoring on candidate hits.
-# --tblout. Outputs a clean tabular file with target chromosome, coordinates, strand, E-value, and bit score.
-# Coordinates (start and end) are 1-based
-
-cmsearch \
-  --cpu 6 \
-  --cut_ga \
-  --rfam \
-  --fmt 1 \
-  --nohmmonly \
-  --tblout scaf_88_18S_fmt1.tblout \
-  -o /dev/null \
-  ~/Rfam/rDNA_18S.cm \
-  scaf_88.fa
-
-
-cmsearch \
-  --cpu 6 \
-  --cut_ga \
-  --rfam \
-  --fmt 3 \
-  --nohmmonly \
-  --tblout scaf_88_18S_fmt3.tblout \
-  -o /dev/null \
-  ~/Rfam/rDNA_18S.cm \
-  scaf_88.fa
-
-
-head scaf_88_18S_fmt1.tblout
-#target name         accession query name           accession mdl mdl from   mdl to seq from   seq to strand trunc pass   gc  bias  score   E-value inc description of target
-#------------------- --------- -------------------- --------- --- -------- -------- -------- -------- ------ ----- ---- ---- ----- ------ --------- --- ---------------------
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    13549    15359      +    no    1 0.51   0.0 1776.8         0 !   -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    22555    24365      +    no    1 0.51   0.0 1776.8         0 !   -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    31376    33186      +    no    1 0.51   0.0 1776.8         0 !   -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    57774    59584      +    no    1 0.51   0.0 1776.8         0 !   -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    84880    86690      +    no    1 0.51   0.0 1776.8         0 !   -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    93886    95696      +    no    1 0.51   0.0 1776.8         0 !   -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831   102885   104695      +    no    1 0.51   0.0 1776.8         0 !   -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831   111690   113500      +    no    1 0.51   0.0 1776.8         0 !   -
-
-head scaf_88_18S_fmt3.tblout
-#target name         accession query name           accession mdl mdl from   mdl to seq from   seq to strand trunc pass   gc  bias  score   E-value inc mdl len seq len description of target
-#------------------- --------- -------------------- --------- --- -------- -------- -------- -------- ------ ----- ---- ---- ----- ------ --------- --- ------- ------- ---------------------
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    13549    15359      +    no    1 0.51   0.0 1776.8         0 !      1831  114023 -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    22555    24365      +    no    1 0.51   0.0 1776.8         0 !      1831  114023 -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    31376    33186      +    no    1 0.51   0.0 1776.8         0 !      1831  114023 -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    57774    59584      +    no    1 0.51   0.0 1776.8         0 !      1831  114023 -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    84880    86690      +    no    1 0.51   0.0 1776.8         0 !      1831  114023 -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831    93886    95696      +    no    1 0.51   0.0 1776.8         0 !      1831  114023 -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831   102885   104695      +    no    1 0.51   0.0 1776.8         0 !      1831  114023 -
-scaf_88              -         SSU_rRNA_eukarya     RF01960    cm        1     1831   111690   113500      +    no    1 0.51   0.0 1776.8         0 !      1831  114023 -
-
-
-```
-
-
-### B73 NAM5
+B73 NAM5 assembly was described in [Hufford et al 2021](https://www.science.org/doi/full/10.1126/science.abg5289) and is based on PacBio long combbined with Illumina short-read data, and scaffolded with Bionano optical maps.
 
 ```{bash, eval=FALSE}
 
+# Get fasta of B73 NAM5
+wget https://download.maizegdb.org/Zm-B73-REFERENCE-NAM-5.0/Zm-B73-REFERENCE-NAM-5.0.fa.gz
 
 cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_NAM5/annotation_infernal
 
@@ -1472,51 +620,6 @@ cmsearch \
 ```
 
 
-Convert output in gff format. The coordinates are reverse when on second strand. Add "information"note=" when infernal call only a partial alignment
-
-```{bash, eval=FALSE}
-
-#!/bin/bash
-
-# Usage:
-# ./infernal_to_gff.sh infernal.tblout [rRNA_type]
-
-if [ $# -lt 1 ] || [ $# -gt 2 ]; then
-    echo "Usage: $0 infernal.tblout [rRNA_type]"
-    exit 1
-fi
-
-INPUT="$1"
-rRNA_type="$2"
-
-if [ ! -f "$INPUT" ]; then
-    echo "Error: Input file not found: $INPUT"
-    exit 1
-fi
-
-awk -v name="$rRNA_type" '{
-    start = $8
-    end = $9
-    strand = $10
-    note = $11
-    score= $16
-
-    if (end < start) {
-        start = $9
-        end = $8
-    }
-    
-    if (note != "no") {
-      note="truncated"
-      printf "%s\tcmsearch:1.1.5\trRNA\t%s\t%s\t%s\t%s\t.\tName=%s;Note=%s\n", $1, start, end, score, strand, name, note
-    } else {
-      printf "%s\tcmsearch:1.1.5\trRNA\t%s\t%s\t%s\t%s\t.\tName=%s\n", $1, start, end, score, strand, name
-    }
-    
-}' <(grep -v "^#" $INPUT | sed 's/  */\t/g') | sort -k1,1 -k4,4n 
-
-```
-
 ```{bash, eval=FALSE}
 
 bash ~/SCRIPTS/diverse/infernal_to_gff.sh B73_NAM5_18S_subunits.tblout 18S_rRNA > B73_NAM5_18S_subunits.gff
@@ -1525,19 +628,201 @@ bash ~/SCRIPTS/diverse/infernal_to_gff.sh B73_NAM5_5_8S_subunits.tblout 5_8S_rRN
 bash ~/SCRIPTS/diverse/infernal_to_gff.sh B73_NAM5_5S_subunits.tblout 5S_rRNA > B73_NAM5_5S_subunits.gff
 
 cat *gff |  sort -k1,1 -k4,4n > B73_NAM5_rRNA.gff
+
 ```
 
 
-Test with --anytrunc
+### NOR coordinates
+
+The gff file `B73_NAM5_rRNA.gff` can be loaded on a Jbrowse running B73 NAM5 genome and the subunits can clearly be seed on chromosome 6:
+
+![](images/snapshot_JBrowse_infernal_annotation_B73_NAM5.png)
+
+Based on the location of the rDNA genes, we can define the NOR as located  at chr6:16737500-23875000 so a size of 7,137,500 bp (7.1 Mb).
+
+```{bash, eval=FALSE}
+
+echo -e "chr6\t16737500\t23875000" > NOR.bed
+
+```
+
+
+```{r}
+chr <- c("chr6")
+start <- c("1")
+end <- c("181357234")
+centromere <- c("59037500")
+chromoMap_file <- data.frame(chr, as.integer(start), as.integer(end), as.integer(centromere))
+
+NOR <- data.frame(V1=c("NOR"),
+V2=c("chr6"),
+V3=as.integer(16737500),
+V4=as.integer(23875000),
+V5=c("NOR"))
+
+chromoMap(list(chromoMap_file), list(NOR), segment_annotation = TRUE, export.options = T)
+
+```
+
+![](images/chromomap_NOR_B73_NAM5.png)
+
+
+### A/T polymorphisms
+
+Check how many copies of each types in NOR and scaffolds
+
+```
+>A allele
+CTTGAAAATCCGGAGGACCGAATA
+> T allele
+CTTGAAAATCCGGAGGACCGAATT
+```
+
+```{bash, eval=FALSE}
+
+module load samtools bowtie
+
+# Create index of chr + scaff
+bowtie-build -f Zm-B73-REFERENCE-NAM-5.0.fa index_Zm_B73_NAM5
+
+index="/mnt/ceph-hdd/projects/scc_uanp_scholten/data/databases/genomes/B73_NAM5/bowtie_index/index_Zm_B73_NAM5"
+
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_NAM5
+# Analysis allele A
+
+bowtie -x $index -S -a -v 0 -c CTTGAAAATCCGGAGGACCGAATA | samtools sort | samtools view -F 4 -o kmer_CTTGAAAATCCGGAGGACCGAATA.bam
+# reads processed: 1
+# reads with at least one alignment: 1 (100.00%)
+# reads that failed to align: 0 (0.00%)
+Reported 256 alignments
+
+samtools view kmer_CTTGAAAATCCGGAGGACCGAATA.bam | grep "chr6" | wc -l
+184
+
+samtools view kmer_CTTGAAAATCCGGAGGACCGAATA.bam | grep "scaf" | wc -l
+71
+
+samtools view kmer_CTTGAAAATCCGGAGGACCGAATA.bam  | cut -f3 | sort | uniq -c
+      1 chr10
+    184 chr6
+      2 scaf_114
+      3 scaf_126
+      1 scaf_139
+      4 scaf_181
+      6 scaf_183
+      9 scaf_258
+      4 scaf_273
+      1 scaf_275
+      7 scaf_300
+      6 scaf_332
+      5 scaf_350
+      8 scaf_357
+      5 scaf_443
+      1 scaf_48
+      4 scaf_623
+      4 scaf_666
+      1 scaf_88
+
+
+# Analysis allele T
+
+bowtie -x $index -S -a -v 0 -c CTTGAAAATCCGGAGGACCGAATT | samtools sort | samtools view -F 4 -o kmer_CTTGAAAATCCGGAGGACCGAATT.bam
+
+# reads processed: 1
+# reads with at least one alignment: 1 (100.00%)
+# reads that failed to align: 0 (0.00%)
+Reported 330 alignments
+
+samtools view kmer_CTTGAAAATCCGGAGGACCGAATT.bam | grep "chr6" | wc -l
+42
+
+samtools view kmer_CTTGAAAATCCGGAGGACCGAATT.bam | grep "scaf" | wc -l
+288
+
+
+samtools view kmer_CTTGAAAATCCGGAGGACCGAATT.bam  | cut -f3 | sort | uniq -c
+     42 chr6
+     12 scaf_107
+     10 scaf_114
+      6 scaf_126
+     10 scaf_139
+      9 scaf_174
+      5 scaf_181
+      2 scaf_183
+      8 scaf_194
+     10 scaf_214
+      9 scaf_219
+      9 scaf_223
+      9 scaf_224
+      9 scaf_228
+      9 scaf_229
+      8 scaf_237
+      9 scaf_241
+      8 scaf_246
+      7 scaf_259
+      4 scaf_273
+      7 scaf_275
+      8 scaf_298
+      2 scaf_332
+      7 scaf_348
+      3 scaf_350
+      7 scaf_362
+      7 scaf_370
+      6 scaf_398
+      6 scaf_412
+      6 scaf_461
+      5 scaf_463
+     17 scaf_48
+      4 scaf_538
+      5 scaf_585
+      5 scaf_604
+      4 scaf_692
+     12 scaf_77
+     13 scaf_82
+     11 scaf_88
+
+```
 
 
 
-### B73 Koren
+## B73 Koren
+
+Near telomere-to-telomere (T2T) assembly of B73 was published in [Koren et al 2024](http://genome.cshlp.org/content/34/11/1919). This assembly is based ONT Duplex data.
+
+```{bash, eval=FALSE}
+
+# Download assembly
+https://obj.umiacs.umd.edu/marbl_publications/duplex/Zea_mays_B73/asm.fasta
+
+mv asm.fasta B73_T2T.fa 
+
+samtools faidx B73_T2T.fa
+
+cut -f1,2 B73_T2T.fa.fai
+chr1    309607410
+chr10   152523392
+chr2    244512530
+chr5    229358312
+chr6    196398069
+chr6_un1        1568390
+chr6_un2        192809
+chr6_un3        254180
+chr6_un4        113172
+chr7    209623059
+chr8    204097842
+chr9    169207087
+chrChrloroplast 141779
+chrMitochondia  569628
+chrrDNA 8794
+chr4    250373149
+chr3_v2 238043907
+
+```
+
 
 ```{bash, eval=FALSE}
 
 cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_Koren/annotation_infernal
-
 
 #!/bin/bash
 #
@@ -1614,9 +899,164 @@ cat *gff |  sort -k1,1 -k4,4n >  B73_T2T_rRNA.gff
 ```
 
 
+### NOR coordinates
+
+Based on JBrowse visualization of B73_T2T_rRNA.gff on chr6, the NOR is located at chr6:30750000-37600000 (6.85 Mb) and RegionA is located at chr6:31600000-34720000 (3.12 Mb).
+
+```{bash, eval=FALSE}
+echo -e "chr6\t30750000\t37600000" > NOR_B73_T2T.bed
+echo -e "chr6\t31600000\t34720000" > RegionA_B73_T2T.bed
+```
 
 
-### Mo17 CAU2
+```{r}
+
+chr <- c("chr6")
+start <- c("1")
+end <- c("196398069")
+chromoMap_file <- data.frame(chr, as.integer(start), as.integer(end))
+
+NOR <- data.frame(V1=c("NOR"),
+V2=c("chr6"),
+V3=as.integer(30750000),
+V4=as.integer(37600000),
+V5=c("NOR"))
+
+chromoMap(list(chromoMap_file), list(NOR), segment_annotation = TRUE)
+
+```
+
+![](images/chromomap_NOR_B73_T2T_Koren.png)
+
+
+### A/T polymorphisms
+
+Check how many copies of each types in NOR and scaffolds
+
+>A allele
+CTTGAAAATCCGGAGGACCGAATA
+> T allele
+CTTGAAAATCCGGAGGACCGAATT
+
+Check A/T polymorphism
+
+```{bash, eval=FALSE}
+# Create index of chr + scaff
+bowtie-build -f B73_T2T.fa B73_T2T
+
+index="/mnt/ceph-hdd/projects/scc_uanp_scholten/data/databases/genomes/B73_T2T_Koren_2024/B73_T2T"
+
+cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_Koren
+
+# Analysis allele A
+
+bowtie -x $index -S -a -v 0 -c CTTGAAAATCCGGAGGACCGAATA | samtools sort | samtools view -F 4 -o kmer_CTTGAAAATCCGGAGGACCGAATA.bam
+# reads processed: 1
+# reads with at least one alignment: 1 (100.00%)
+# reads that failed to align: 0 (0.00%)
+Reported 419 alignments
+
+samtools view kmer_CTTGAAAATCCGGAGGACCGAATA.bam | grep "chr6" | wc -l
+418
+
+samtools view kmer_CTTGAAAATCCGGAGGACCGAATA.bam | grep "chr6_un" | wc -l
+220
+
+samtools view kmer_CTTGAAAATCCGGAGGACCGAATA.bam  | cut -f3 | sort | uniq -c
+      1 chr10
+    198 chr6
+    177 chr6_un1
+     22 chr6_un2
+      8 chr6_un3
+     13 chr6_un4
+
+# Analysis allele T
+
+bowtie -x $index -S -a -v 0 -c CTTGAAAATCCGGAGGACCGAATT | samtools sort | samtools view -F 4 -o kmer_CTTGAAAATCCGGAGGACCGAATT.bam
+
+# reads processed: 1
+# reads with at least one alignment: 1 (100.00%)
+# reads that failed to align: 0 (0.00%)
+Reported 25 alignments
+
+
+samtools view kmer_CTTGAAAATCCGGAGGACCGAATT.bam | grep "chr6" | wc -l
+24
+
+samtools view kmer_CTTGAAAATCCGGAGGACCGAATT.bam | grep "chr6_un" | wc -l
+21
+
+samtools view kmer_CTTGAAAATCCGGAGGACCGAATT.bam  | cut -f3 | sort | uniq -c
+      3 chr6
+     21 chr6_un3
+      1 chrrDNA
+
+```
+
+
+
+```{bash, eval=FALSE}
+
+# Get chr6 and chr6_un contigs
+grep "chr6" B73_T2T_rRNA.complete.gff | grep "28S" | cut -f1 | sort | uniq > name_chr6.txt
+
+seqkit grep -r -n -f name_chr6.txt B73_T2T.fa > B73_T2T_chr6.fa
+
+srun -p scc-cpu --cpus-per-task=8 --mem=8G --time=01:00:00 bowtie-build \
+  -f B73_T2T_chr6.fa B73_T2T_chr6 &
+
+## Allele A
+# Only chr6
+bowtie -x B73_T2T_chr6 -a -v 0 -c CTTGAAAATCCGGAGGACCGAATA | grep -w "chr6" | wc -l
+198
+
+# Only chr6_un[1-4]
+bowtie -x B73_T2T_chr6 -a -v 0 -c CTTGAAAATCCGGAGGACCGAATA | grep "chr6_un" | wc -l
+220
+
+## Allele T
+# Only chr6
+bowtie -x B73_T2T_chr6 -a -v 0 -c CTTGAAAATCCGGAGGACCGAATT | grep -w "chr6" | wc -l
+3
+
+# Only chr6_un[1-4]
+bowtie -x B73_T2T_chr6 -a -v 0 -c CTTGAAAATCCGGAGGACCGAATT | grep "chr6_un" | wc -l
+21
+
+# Using whole genome
+srun -p scc-cpu --cpus-per-task=8 --mem=8G --time=02:00:00 bowtie-build   -f B73_T2T.fa B73_T2T &
+
+bowtie -x B73_T2T -a -v 0 -c CTTGAAAATCCGGAGGACCGAATA > /dev/null
+# reads processed: 1
+# reads with at least one alignment: 1 (100.00%)
+# reads that failed to align: 0 (0.00%)
+Reported 419 alignments
+
+bowtie -x B73_T2T -a -v 0 -c CTTGAAAATCCGGAGGACCGAATT > /dev/null
+# reads processed: 1
+# reads with at least one alignment: 1 (100.00%)
+# reads that failed to align: 0 (0.00%)
+Reported 25 alignments
+
+
+```
+
+For this B73 assembly, we get 418 28S copies with the A allele (95%) and 24 copies with the T allele (5%), which is largely different from the B73 NAM5 assembly (about 50-50).
+
+It is very suspicious that so few copies with the T alleles were found while SNP calling on WGS data seem to indicate a ratio of about 70% A and 30% T ([Liu et al 2017](https://www.nature.com/articles/srep42444)). I don't trust the NOR of this B73 T2T assembly.
+
+
+## Mo17 CAU2
+
+A telomere-to-telomere assembly of Mo17 was released in 2023 with the paper [Chen et al., 2023](https://www.nature.com/articles/s41588-023-01419-6). This assembly is named Zm-Mo17-REFERENCE-CAU-2.0.
+
+```{bash, eval=FALSE}
+# Download Mo17 CAU 2 assembly
+wget https://download.maizegdb.org/Zm-Mo17-REFERENCE-CAU-2.0/Zm-Mo17-REFERENCE-CAU-2.0.fa.gz
+
+gunzip Zm-Mo17-REFERENCE-CAU-2.0.fa.gz
+```
+
 
 ```{bash, eval=FALSE}
 
@@ -1698,987 +1138,92 @@ cat *gff |  sort -k1,1 -k4,4n >  Mo17_CAU2_rRNA.gff
 ```
 
 
-#.
+### NOR coordinates
 
-# rDNA polymorphisms
+The gff file `Mo17_CAU_2_rRNA.gff` can be loaded on a Jbrowse running Mo17 CAU genome and the subunits can clearly be seed on chromosome 6:
 
-## Install FAMSA
+Coordinates: chr6:17925000-44750000 (26,8 Mb)
 
-Quickest multiple alignments tool in 2026
+```{bash, eval=FALSE}
+echo -e "chr6\t17925000\t44750000" > NOR_Mo17.bed
 
-https://refresh-bio.github.io/tools/famsa/
-https://github.com/refresh-bio/FAMSA
-https://www.nature.com/articles/s41587-026-03095-3#Abs1
+```
+
+We can see 3 clusters of different positions
 
 ```{bash, eval=FALSE}
 
-conda create --name famsa
+# Size 8900056
+echo -e "chr6\t17925000\t26825056\tcluster1\t.\t-" > NOR_Mo17_cluster1.bed
 
-source activate famsa
+# Size 3420719
+echo -e "chr6\t26825056\t30245775\tcluster2\t.\t+" > NOR_Mo17_cluster2.bed
 
-conda install -c bioconda famsa
-# version 2.4.1-45c9b2b
+# 14504225
+echo -e "chr6\t30245775\t44750000\tcluster3\t.\t-" > NOR_Mo17_cluster3.bed
+
+cat NOR_Mo17_cluster* > NOR_Mo17_clusters.bed
+```
+
+```{r}
+
+chr <- c("chr6")
+start <- c("1")
+end <- c("201729004")
+centromere <- c("80000000")
+chromoMap_file <- data.frame(chr, as.integer(start), as.integer(end), as.integer(centromere))
+
+NOR <- data.frame(V1=c("NOR"),
+V2=c("chr6"),
+V3=as.integer(17925000),
+V4=as.integer(44750000),
+V5=c("NOR"))
+
+chromoMap(list(chromoMap_file), list(NOR), segment_annotation = TRUE)
 
 ```
 
-## Install snp-sites
+![](images/chromomap_NOR_Mo17_CAU2.png)
 
-Download tarball on https://github.com/sanger-pathogens/snp-sites
 
-Paper: https://www.microbiologyresearch.org/content/journal/mgen/10.1099/mgen.0.000056
+### A/T polymorphisms
+
+Check how many copies of each types in NOR and scaffolds
+
+>A allele
+CTTGAAAATCCGGAGGACCGAATA
+> T allele
+CTTGAAAATCCGGAGGACCGAATT
 
 ```{bash, eval=FALSE}
 
-chmod -R 700 snp-sites-2.5.1/
+module load gcc bowtie
 
-tar -zxvf snp-sites-2.5.1.tar.gz
-
-chmod -R 700 snp-sites-2.5.1/
-
-cd /user/zicola/u14929/bin/snp-sites-2.5.1/
-
-./configure
-autoreconf -i
-./configure
-make
-make check
-
-/user/zicola/u14929/bin/snp-sites-2.5.1/src/snp-sites
-
-```
-
-```
-Usage: snp-sites [-rmvpcbhV] [-o output_filename] <file>
-This program finds snp sites from a multi FASTA alignment file.
- -r     output internal pseudo reference sequence
- -m     output a multi fasta alignment file (default)
- -v     output a VCF file
- -p     output a phylip file
- -o STR specify an output filename [STDOUT]
- -c     only output columns containing exclusively ACGT
- -C     only output count of constant sites (suitable for IQ-TREE -fconst) and nothing else
- -b     output monomorphic sites, used for BEAST
- -h     this help message
- -V     print version and exit
- <file> input alignment file which can optionally be gzipped
-
-Example: creating files for BEAST
- snp-sites -cb -o outputfile.aln inputfile.aln
-
-If you use this program, please cite:
-"SNP-sites: rapid efficient extraction of SNPs from multi-FASTA alignments",
-Andrew J. Page, Ben Taylor, Aidan J. Delaney, Jorge Soares, Torsten Seemann, Jacqueline A. Keane, Simon R. Harris,
-Microbial Genomics 2(4), (2016). http://dx.doi.org/10.1099/mgen.0.000056
-
-```
-
-
-## B73 NAM5
-
-```{bash, eval=FALSE}
-module load samtools
-
-cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_NAM5
-
-wc -l B73_NAM5_rRNA.gff
-2796 B73_NAM5_rRNA.gff
-
-seqkit stats B73_NAM5_rRNA.fa
-file              format  type  num_seqs    sum_len  min_len  avg_len  max_len
-B73_NAM5_rRNA.fa  FASTA   DNA      2,795  3,753,937       78  1,343.1    3,842
-
-
-seqkit grep -n -r -p '"18S_rRNA"' B73_NAM5_rRNA.fa > B73_NAM5_18S_rRNA.fa
-seqkit grep -n -r -p '"5_8S_rRNA"' B73_NAM5_rRNA.fa > B73_NAM5_5_8S_rRNA.fa
-seqkit grep -n -r -p '"28S_rRNA"' B73_NAM5_rRNA.fa > B73_NAM5_28S_rRNA.fa
-
-seqkit stats *fa
-processed files:  4 / 4 [======================================] ETA: 0s. done
-file                   format  type  num_seqs    sum_len  min_len  avg_len  max_len
-B73_NAM5_18S_rRNA.fa   FASTA   DNA        700  1,172,767      468  1,675.4    1,913
-B73_NAM5_28S_rRNA.fa   FASTA   DNA        776  2,405,349      728  3,099.7    3,842
-B73_NAM5_5_8S_rRNA.fa  FASTA   DNA        611     93,955      122    153.8      160
-B73_NAM5_rRNA.fa       FASTA   DNA      2,795  3,753,937       78  1,343.1    3,842
-
-
-for i in *fa; do samtools faidx $i; done
-
-cut -f2 B73_NAM5_18S_rRNA.fa.fai | sort | uniq -c | sort -r | head
-    460 1809
-     42 878
-     34 1808
-     15 1810
-      9 1261
-      6 1811
-      6 1807
-      5 1814
-      5 1812
-      4 1828
-
-cut -f2 B73_NAM5_28S_rRNA.fa.fai | sort | uniq -c | sort -r | head
-    239 3749
-    105 3746
-     34 749
-     34 1021
-     20 3747
-     19 3748
-     17 3745
-     11 3751
-     10 3755
-      8 3750
-
-cut -f2 B73_NAM5_5_8S_rRNA.fa.fai | sort | uniq -c | sort -r | head
-    563 154
-     12 155
-      9 153
-      6 148
-      4 152
-      3 156
-      3 150
-      2 147
-      1 160
-      1 157
-
-# Restrict size to most abundant (complete) sequences
-seqkit seq -m 1808 B73_NAM5_18S_rRNA.fa > B73_NAM5_18S_rRNA_min1808.fa
-seqkit seq -m 3746 B73_NAM5_28S_rRNA.fa > B73_NAM5_28S_rRNA_min3746.fa
-seqkit seq -m 154 B73_NAM5_5_8S_rRNA.fa > B73_NAM5_5_8S_rRNA_min154.fa
-
-```
-
-
-
-```{bash, eval=FALSE}
-
-srun -p scc-cpu --time=00:20:00 --cpus-per-task=6 --mem=8G famsa -t 6 -gt sl B73_NAM5_18S_rRNA_min1808.fa B73_NAM5_18S_rRNA_min1808.famsa
-
-# Very long compare to the run done before without SLURM => 8G is probably too low RAM
-
-time srun -p scc-cpu --time=00:40:00 --cpus-per-task=6 --mem=18G famsa -t 6 -gt sl B73_NAM5_28S_rRNA_min3746.fa B73_NAM5_28S_rRNA_min3746.famsa
-
-# Also very long, so it seems SLURM makes the software slower somehow
-
-srun -p scc-cpu --time=00:20:00 --cpus-per-task=6 --mem=8G famsa -t 6 -gt sl B73_NAM5_5_8S_rRNA_min154.fa B73_NAM5_5_8S_rRNA_min154.famsa
-
-
-# SNP calling
-/user/zicola/u14929/bin/snp-sites-2.5.1/src/snp-sites B73_NAM5_18S_rRNA_min1808.famsa -v -o B73_NAM5_18S_rRNA_min1808.vcf
-
-/user/zicola/u14929/bin/snp-sites-2.5.1/src/snp-sites B73_NAM5_28S_rRNA_min3746.famsa -v -o B73_NAM5_28S_rRNA_min3746.vcf
-
-/user/zicola/u14929/bin/snp-sites-2.5.1/src/snp-sites B73_NAM5_5_8S_rRNA_min154.famsa -v -o B73_NAM5_5_8S_rRNA_min154.vcf
-
-
-
-```
-
-
-
-Alignment of all 18S sequences (700)
-
-```{bash, eval=FALSE}
-
-srun --mail-type=END --mail-user=johan.zicola@uni-goettingen.de -p scc-cpu --cpus-per-task=8 --mem=8G -t 02:00:00 muscle -super5 B73_NAM5_18S_rRNA.fa -output B73_NAM5_18S_rRNA.afa -threads 8
-
-muscle 5.2.linux64 [-]  528Gb RAM, 192 cores
-Built Mar 13 2025 21:42:09
-(C) Copyright 2004-2021 Robert C. Edgar.
-https://drive5.com
-
-Input: 700 seqs, length avg 1675 max 1913
-
-00:01 21Mb    100.0% Derep 347 uniques, 352 dupes
-00:01 22Mb     0.29% UCLUST 348 seqs EE<0.01, 0 centroids, 0 members
-WARNING: Max OMP threads 1
-
-```
-
-It took 25 min
-
-Use FAMSA to go faster
-
-```{bash, eval=FALSE}
-
-
-
-famsa -t 2 -gt sl B73_NAM5_18S_rRNA.fa B73_NAM5_18S_rRNA.famsa
-# Took < 20 seconds
-
-
-time famsa -t 2 -keep-duplicates -gt sl B73_NAM5_18S_rRNA.fa B73_NAM5_18S_rRNA.keep_duplicate.famsa
-real    0m19.747s
-user    0m51.102s
-sys     0m0.430s
-
-seqkit stats B73_NAM5_18S_rRNA.famsa B73_NAM5_18S_rRNA.keep_duplicate.famsa
-processed files:  2 / 2 [======================================] ETA: 0s. done
-file                                    format  type  num_seqs    sum_len  min_len  avg_len  max_len
-B73_NAM5_18S_rRNA.famsa                 FASTA   DNA        700  1,727,600    2,468    2,468    2,468
-B73_NAM5_18S_rRNA.keep_duplicate.famsa  FASTA   DNA        700  1,791,300    2,559    2,559    2,559
-
-# Output slightly different
-
-```
-
-
-
-Apparently 352 sequences are duplicates.
-
-```{bash, eval=FALSE}
-
-seqkit rmdup --by-seq B73_NAM5_18S_rRNA.fa | seqkit stats 
-file  format  type  num_seqs  sum_len  min_len  avg_len  max_len
--     FASTA   DNA        348  572,258      468  1,644.4    1,913
-
-```
-
-
-Test an alignment of 18S of size 1809 only (majority)
-
-```{bash, eval=FALSE}
-cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_NAM5
-
-seqkit seq -m 1809 -M 1809 B73_NAM5_18S_rRNA.fa > B73_NAM5_18S_rRNA_1809.fa
-
-seqkit stats B73_NAM5_18S_rRNA_1809.fa
-file                       format  type  num_seqs  sum_len  min_len  avg_len  max_len
-B73_NAM5_18S_rRNA_1809.fa  FASTA   DNA        460  832,140    1,809    1,809    1,809
-
-module load muscle5/5.1.0
-
-srun -p scc-cpu --cpus-per-task=8 --mem=8G -t 48:00:00 muscle -super5 B73_NAM5_18S_rRNA_1809.fa -output B73_NAM5_18S_rRNA_1809.afa -threads 8
-
-
-
-grep ">" B73_NAM5_18S_rRNA_1809.afa | wc -l
-460
-
-seqkit rmdup --by-seq B73_NAM5_18S_rRNA_1809.afa | seqkit stats
-[INFO] 308 duplicated records removed
-file  format  type  num_seqs  sum_len  min_len  avg_len  max_len
--     FASTA   DNA        152  279,376    1,838    1,838    1,838
-
-```
-
-The afa file has 460 sequences (as in input) but there are still 308 duplicates sequences
-
-
-
-```{bash, eval=FALSE}
-
-/user/zicola/u14929/bin/snp-sites-2.5.1/src/snp-sites B73_NAM5_18S_rRNA_1809.afa -v -o B73_NAM5_18S_rRNA_1809.vcf
-
-```
-
-
-
-
-## B73 near-T2T Koren
-
-```{bash, eval=FALSE}
-module load samtools
-
-cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_Koren
-
-wc -l B73_T2T_rRNA.gff
-2983 B73_T2T_rRNA.gff
-
-
-seqkit stats B73_T2T_rRNA.fa
-file             format  type  num_seqs    sum_len  min_len  avg_len  max_len
-B73_T2T_rRNA.fa  FASTA   DNA      2,982  2,873,690       60    963.7    3,791
-
-
-seqkit grep -n -r -p '"18S_rRNA"' B73_T2T_rRNA.fa > B73_T2T_18S_rRNA.fa
-seqkit grep -n -r -p '"5_8S_rRNA"' B73_T2T_rRNA.fa > B73_T2T_5_8S_rRNA.fa
-seqkit grep -n -r -p '"28S_rRNA"' B73_T2T_rRNA.fa > B73_T2T_28S_rRNA.fa
-
-seqkit stats *fa
-processed files:  4 / 4 [======================================] ETA: 0s. done
-file                  format  type  num_seqs    sum_len  min_len  avg_len  max_len
-B73_T2T_18S_rRNA.fa   FASTA   DNA        505    863,294      468  1,709.5    1,810
-B73_T2T_28S_rRNA.fa   FASTA   DNA        532  1,767,724      728  3,322.8    3,791
-B73_T2T_5_8S_rRNA.fa  FASTA   DNA        466     71,708      122    153.9      154
-B73_T2T_rRNA.fa       FASTA   DNA      2,982  2,873,690       60    963.7    3,791
-
-
-for i in *fa; do samtools faidx $i; done
-
-cut -f2 B73_T2T_18S_rRNA.fa.fai | sort | uniq -c | sort -r | head
-    409 1809
-     21 1808
-      6 878
-      6 1261
-      3 1810
-      2 626
-      2 589
-      2 1802
-      2 1801
-      2 1696
-
-
-cut -f2 B73_T2T_28S_rRNA.fa.fai | sort | uniq -c | sort -r | head
-    255 3746
-     69 3749
-     26 3745
-     17 3747
-      8 3748
-      6 3744
-      4 749
-      4 3753
-      4 1021
-      3 3755
-
-
-cut -f2 B73_T2T_5_8S_rRNA.fa.fai | sort | uniq -c | sort -r | head
-    457 154
-      4 153
-      3 150
-      1 146
-      1 122
-
-# Restrict size to most abundant (complete) sequences
-seqkit seq -m 1808 B73_T2T_18S_rRNA.fa > B73_T2T_18S_rRNA_min1808.fa
-seqkit seq -m 3746 B73_T2T_28S_rRNA.fa > B73_T2T_28S_rRNA_min3746.fa
-seqkit seq -m 154 B73_T2T_5_8S_rRNA.fa > B73_T2T_5_8S_rRNA_min154.fa
-
-```
-
-## Mo17 CAU 2
-
-
-```{bash, eval=FALSE}
-module load samtools
+bowtie-build -f Zm-Mo17-REFERENCE-CAU-2.0.fa Mo17_CAU_2
 
 cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/Mo17_CAU2
 
-wc -l Mo17_CAU_2_rRNA.gff
-10400 Mo17_CAU_2_rRNA.gff
+index="/mnt/ceph-hdd/projects/scc_uanp_scholten/data/databases/genomes/Mo17_T2T_Chen_2023/Mo17_CAU_2"
 
-seqkit stats Mo17_CAU_2_rRNA.fa
-file                format  type  num_seqs     sum_len  min_len  avg_len  max_len
-Mo17_CAU_2_rRNA.fa  FASTA   DNA     10,399  17,277,837       71  1,661.5    3,774
+bowtie -x $index -S -a -v 0 -c CTTGAAAATCCGGAGGACCGAATA | samtools sort | samtools view -F 4 -o kmer_CTTGAAAATCCGGAGGACCGAATA.bam
 
-seqkit grep -n -r -p '"18S_rRNA"' Mo17_CAU_2_rRNA.fa > Mo17_CAU_2_18S_rRNA.fa
-seqkit grep -n -r -p '"5_8S_rRNA"' Mo17_CAU_2_rRNA.fa > Mo17_CAU_2_5_8S_rRNA.fa
-seqkit grep -n -r -p '"28S_rRNA"' Mo17_CAU_2_rRNA.fa > Mo17_CAU_2_28S_rRNA.fa
+samtools view kmer_CTTGAAAATCCGGAGGACCGAATA.bam | grep "chr6" | wc -l
+2913
 
-seqkit stats *fa
-processed files:  4 / 4 [======================================] ETA: 0s. done
-file                     format  type  num_seqs     sum_len  min_len  avg_len  max_len
-Mo17_CAU_2_18S_rRNA.fa   FASTA   DNA      3,015   5,434,931      471  1,802.6    1,821
-Mo17_CAU_2_28S_rRNA.fa   FASTA   DNA      3,021  11,224,546      743  3,715.5    3,774
-Mo17_CAU_2_5_8S_rRNA.fa  FASTA   DNA      2,984     458,885      122    153.8      158
-Mo17_CAU_2_rRNA.fa       FASTA   DNA     10,399  17,277,837       71  1,661.5    3,774
+samtools view kmer_CTTGAAAATCCGGAGGACCGAATA.bam  | cut -f3 | sort | uniq -c
+      1 chr10
+   2913 chr6
 
-
-for i in *fa; do samtools faidx $i; done
-
-cut -f2 Mo17_CAU_2_18S_rRNA.fa.fai | sort | uniq -c | sort -r | head
-   1455 1809
-    656 1810
-    388 1808
-    245 1811
-     72 1807
-     62 1812
-     27 1806
-     25 1813
-     11 1805
-      8 1814
-
-cut -f2 Mo17_CAU_2_28S_rRNA.fa.fai | sort | uniq -c | sort -r | head
-    536 3750
-    497 3751
-    469 3749
-    333 3752
-    283 3753
-    205 3748
-    157 3754
-     95 3755
-     88 3747
-     67 3756
-
-cut -f2 Mo17_CAU_2_5_8S_rRNA.fa.fai | sort | uniq -c | sort -r | head
-   2756 154
-    103 155
-     52 153
-     14 148
-     10 156
-      6 152
-      6 126
-      4 147
-      4 138
-      4 133
-
-# Restrict size to most abundant (complete) sequences
-seqkit seq -m 1808 Mo17_CAU_2_18S_rRNA.fa > Mo17_CAU_2_18S_rRNA_min1808.fa
-seqkit seq -m 3746 Mo17_CAU_2_28S_rRNA.fa > Mo17_CAU_2_28S_rRNA_min3746.fa
-seqkit seq -m 154 Mo17_CAU_2_5_8S_rRNA.fa > Mo17_CAU_2_5_8S_rRNA_min154.fa
-
-
- 
+bowtie -x $index -S -a -v 0 -c CTTGAAAATCCGGAGGACCGAATT| samtools sort | samtools view -F 4 -o kmer_CTTGAAAATCCGGAGGACCGAATT.bam
+# reads processed: 1
+# reads with at least one alignment: 0 (0.00%)
+# reads that failed to align: 1 (100.00%)
+No alignments
 
 ```
-
-
-## Allele A vs allele T copies
-
-I had more SNPs when mapping RNA-seq data on allele A 35S than allele T 35S allele and therefore assume than since allele A copies are transcriptionally silent in B73, they may be more inclined to mutation accumulation.
-
-I could test this by doing multiple alignment of 28S copies with allele A and T separately and see their respective number of polymorphisms.
-
-```{bash, eval=FALSE}
-
-cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_NAM5
-
-seqkit grep -s -p "CTTGAAAATCCGGAGGACCGAATT" B73_NAM5_28S_rRNA.fa | seqkit stats
-file  format  type  num_seqs    sum_len  min_len  avg_len  max_len
--     FASTA   DNA        330  1,221,160    1,651  3,700.5    3,832
-
-seqkit grep -s -p "CTTGAAAATCCGGAGGACCGAATA" B73_NAM5_28S_rRNA.fa | seqkit stats
-file  format  type  num_seqs  sum_len  min_len  avg_len  max_len
--     FASTA   DNA        256  895,831      900  3,499.3    3,807
-
-
-seqkit grep -s -p "CTTGAAAATCCGGAGGACCGAATT" B73_NAM5_28S_rRNA_min3746.fa | seqkit stats
-file  format  type  num_seqs    sum_len  min_len  avg_len  max_len
--     FASTA   DNA        306  1,148,113    3,746    3,752    3,832
-
-seqkit grep -s -p "CTTGAAAATCCGGAGGACCGAATA" B73_NAM5_28S_rRNA_min3746.fa | seqkit stats
-file  format  type  num_seqs  sum_len  min_len  avg_len  max_len
--     FASTA   DNA        160  599,879    3,746  3,749.2    3,807
-
-
-seqkit grep -s -p "CTTGAAAATCCGGAGGACCGAATT" B73_NAM5_28S_rRNA_min3746.fa > B73_NAM5_28S_rRNA_min3746_allele_T.fa
-
-famsa -t 2 -gt sl B73_NAM5_28S_rRNA_min3746_allele_T.fa B73_NAM5_28S_rRNA_min3746_allele_T.famsa
-
-/user/zicola/u14929/bin/snp-sites-2.5.1/src/snp-sites B73_NAM5_28S_rRNA_min3746_allele_T.famsa -v -o B73_NAM5_28S_rRNA_min3746_allele_T.vcf
-
-
-seqkit grep -s -p "CTTGAAAATCCGGAGGACCGAATA" B73_NAM5_28S_rRNA_min3746.fa > B73_NAM5_28S_rRNA_min3746_allele_A.fa
-
-famsa -t 2 -gt sl B73_NAM5_28S_rRNA_min3746_allele_A.fa B73_NAM5_28S_rRNA_min3746_allele_A.famsa
-
-/user/zicola/u14929/bin/snp-sites-2.5.1/src/snp-sites B73_NAM5_28S_rRNA_min3746_allele_A.famsa -v -o B73_NAM5_28S_rRNA_min3746_allele_A.vcf
-
-
-
-```
-
-We can already see than the minimum size for a T allele copy is 1651 vs 900 for A allele
-
-
-```{bash, eval=FALSE}
-bcftools stats B73_NAM5_28S_rRNA_min3746_allele_T.vcf
-SN      0       number of samples:      306
-SN      0       number of records:      973
-SN      0       number of no-ALTs:      0
-SN      0       number of SNPs: 973
-SN      0       number of MNPs: 0
-SN      0       number of indels:       0
-SN      0       number of others:       0
-SN      0       number of multiallelic sites:   288
-SN      0       number of multiallelic SNP sites:       60
-
-# bilallelic
-bcftools view -m2 -M2 -v snps B73_NAM5_28S_rRNA_min3746_allele_T.vcf | bcftools stats
-SN      0       number of samples:      306
-SN      0       number of records:      685
-SN      0       number of no-ALTs:      0
-SN      0       number of SNPs: 685
-SN      0       number of MNPs: 0
-SN      0       number of indels:       0
-SN      0       number of others:       0
-SN      0       number of multiallelic sites:   0
-SN      0       number of multiallelic SNP sites:       0
-
-# bilallelic and MAF > 5%
-bcftools view -m2 -M2 -i 'MAF>=0.05' -v snps B73_NAM5_28S_rRNA_min3746_allele_T.vcf | bcftools stats
-SN      0       number of samples:      306
-SN      0       number of records:      0
-SN      0       number of no-ALTs:      0
-SN      0       number of SNPs: 0
-SN      0       number of MNPs: 0
-SN      0       number of indels:       0
-SN      0       number of others:       0
-SN      0       number of multiallelic sites:   0
-SN      0       number of multiallelic SNP sites:       0
-
-
-
-bcftools stats B73_NAM5_28S_rRNA_min3746_allele_A.vcf
-SN      0       number of samples:      160
-SN      0       number of records:      1646
-SN      0       number of no-ALTs:      0
-SN      0       number of SNPs: 1646
-SN      0       number of MNPs: 0
-SN      0       number of indels:       0
-SN      0       number of others:       0
-SN      0       number of multiallelic sites:   394
-SN      0       number of multiallelic SNP sites:       276
-
-# bilallelic
-bcftools view -m2 -M2 -v snps B73_NAM5_28S_rRNA_min3746_allele_A.vcf | bcftools stats
-SN      0       number of samples:      160
-SN      0       number of records:      1252
-SN      0       number of no-ALTs:      0
-SN      0       number of SNPs: 1252
-SN      0       number of MNPs: 0
-SN      0       number of indels:       0
-SN      0       number of others:       0
-SN      0       number of multiallelic sites:   0
-SN      0       number of multiallelic SNP sites:       0
-
-# bilallelic and MAF > 5%
-bcftools view -m2 -M2 -i 'MAF>=0.05' -v snps B73_NAM5_28S_rRNA_min3746_allele_A.vcf | bcftools stats
-SN      0       number of samples:      160
-SN      0       number of records:      12
-SN      0       number of no-ALTs:      0
-SN      0       number of SNPs: 12
-SN      0       number of MNPs: 0
-SN      0       number of indels:       0
-SN      0       number of others:       0
-SN      0       number of multiallelic sites:   0
-SN      0       number of multiallelic SNP sites:       0
-
-
-```
-
-
-
-## Merge NAM5 and Koren rDNA annotations
-
-```{bash, eval=FALSE}
-
-module load bowtie samtools
-
-cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_NAM5_Koren
-
-cat B73_NAM5_rRNA.fa B73_T2T_rRNA.fa > B73_NAM5_T2T_rRNA.fa
-
-# Keep unique sequences to build a bowtie index
-seqkit rmdup -s B73_NAM5_T2T_rRNA.fa > B73_NAM5_T2T_rRNA.dedup.fa
-[INFO] 4024 duplicated records removed
-
-seqkit stats *fa
-processed files:  4 / 4 [======================================] ETA: 0s. done
-file                        format  type  num_seqs    sum_len  min_len  avg_len  max_len
-B73_NAM5_T2T_rRNA.dedup.fa  FASTA   DNA      1,753  3,404,630       60  1,942.2    3,842
-B73_NAM5_T2T_rRNA.fa        FASTA   DNA      5,777  6,627,627       60  1,147.2    3,842
-B73_NAM5_rRNA.fa            FASTA   DNA      2,795  3,753,937       78  1,343.1    3,842
-B73_T2T_rRNA.fa             FASTA   DNA      2,982  2,873,690       60    963.7    3,791
-
-# Build index 
-srun -p scc-cpu bowtie-build -f B73_NAM5_T2T_rRNA.dedup.fa B73_NAM5_T2T_rRNA_dedup
-
-
-# Remove 5S features
-
-seqkit grep -v -r -n -p "5S" B73_NAM5_T2T_rRNA.dedup.fa > B73_NAM5_T2T_rRNA.dedup.wo_5S.fa
-
-grep ">" B73_NAM5_T2T_rRNA.dedup.wo_5S.fa | cut -d':' -f1 | sort | uniq -c
-    523 >18S_rRNA
-    752 >28S_rRNA
-    178 >5_8S_rRNA
-
-srun -p scc-cpu bowtie-build -f B73_NAM5_T2T_rRNA.dedup.wo_5S.fa B73_NAM5_T2T_rRNA_dedup_wo_5S
-
-```
-
-
-```{bash, eval=FALSE}
-
-
-seqkit grep -n -r -p '"18S_rRNA"' B73_NAM5_T2T_rRNA.dedup.fa | seqkit seq -m 1808 > B73_NAM5_T2T_rRNA_18S_min1808.dedup.fa
-
-seqkit grep -n -r -p '"28S_rRNA"' B73_NAM5_T2T_rRNA.dedup.fa | seqkit seq -m 3746 > B73_NAM5_T2T_rRNA_28S_min3746.dedup.fa
-
-seqkit grep -n -r -p '"5_8S_rRNA"' B73_NAM5_T2T_rRNA.dedup.fa | seqkit seq -m 154  > B73_NAM5_T2T_rRNA_5_8S_min154.dedup.fa
-
-seqkit stats *min*fa
-processed files:  3 / 3 [======================================] ETA: 0s. done
-file                                    format  type  num_seqs    sum_len  min_len  avg_len  max_len
-B73_NAM5_T2T_rRNA_18S_min1808.dedup.fa  FASTA   DNA        416    753,229    1,808  1,810.6    1,913
-B73_NAM5_T2T_rRNA_28S_min3746.dedup.fa  FASTA   DNA        478  1,792,995    3,746    3,751    3,842
-B73_NAM5_T2T_rRNA_5_8S_min154.dedup.fa  FASTA   DNA        147     22,664      154    154.2      160
-
-famsa -t 2 -gt sl B73_NAM5_T2T_rRNA_18S_min1808.dedup.fa B73_NAM5_T2T_rRNA_18S_min1808.dedup.famsa
-
-famsa -t 2 -gt sl B73_NAM5_T2T_rRNA_28S_min3746.dedup.fa B73_NAM5_T2T_rRNA_28S_min3746.dedup.famsa
-
-famsa -t 2 -gt sl B73_NAM5_T2T_rRNA_5_8S_min154.dedup.fa B73_NAM5_T2T_rRNA_5_8S_min154.dedup.famsa
-
-```
-
-
-### Map sRNAs on NAM5 + Koren
-
-```{bash, eval=FALSE}
-cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/srnaseq
-
-module load bowtie samtools
-
-index="/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_NAM5_Koren/B73_NAM5_T2T_rRNA_dedup"
-
-fastq="trimmed_fastq/B73_rep1.trimmed.fq.gz"
-
-srun -p scc-cpu --cpus-per-task=6 bowtie -p 6 -S -x $index \
--q $fastq | \
-samtools view -F 4 -b |  samtools sort -o mapping_NAM5_Koren/B73_rep1.bam - 
-
-# reads processed: 7629199
-# reads with at least one alignment: 1934236 (25.35%)
-# reads that failed to align: 5694963 (74.65%)
-
-
-samtools index mapping_NAM5_Koren/B73_rep1.bam
-
-# Try without mismatch
-srun -p scc-cpu --cpus-per-task=6 bowtie -v 0 -p 6 -S -x $index \
--q $fastq | \
-samtools view -F 4 -b |  samtools sort -o mapping_NAM5_Koren/B73_rep1_v0.bam - 
-
-# reads processed: 7629199
-# reads with at least one alignment: 1555922 (20.39%)
-# reads that failed to align: 6073277 (79.61%)
-
-samtools index mapping_NAM5_Koren/B73_rep1_v0.bam
-
-# Retrieve all reads that mapped
-samtools fasta mapping_NAM5_Koren/B73_rep1_v0.bam > mapping_NAM5_Koren/B73_rep1_v0.fa
-
-
-# Now map back to allele T
-
-index="/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rnaseq/mapping_35S_T_allele/seq_35S_B73_T_allele"
-
-bowtie -p 8 -S -x $index \
--f mapping_NAM5_Koren/B73_rep1_v0.fa | \
-samtools view -F 4 -b |  samtools sort -o mapping_35S_T_allele/mapped_reads_previously_mapped_B73_rDNA_annotation/B73_rep1_v0.bam - 
-
-# reads processed: 1555922
-# reads with at least one alignment: 1474741 (94.78%)
-# reads that failed to align: 81181 (5.22%)
-
-bowtie -p 8 -v 3 -S -x $index \
--f mapping_NAM5_Koren/B73_rep1_v0.fa | \
-samtools view -F 4 -b |  samtools sort -o mapping_35S_T_allele/mapped_reads_previously_mapped_B73_rDNA_annotation/B73_rep1_v3.bam - 
-
-# reads processed: 1555922
-# reads with at least one alignment: 1475413 (94.83%)
-# reads that failed to align: 80509 (5.17%)
-
-
-samtools index mapping_35S_T_allele/mapped_reads_previously_mapped_B73_rDNA_annotation/B73_rep1_v3.bam
-
-
-```
-
-
-Map to T allele with 0 mismatches to see if I get rid of the 3' end mismatches
-
-```{bash, eval=FALSE}
-cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/srnaseq
-
-index="/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rnaseq/mapping_35S_T_allele/seq_35S_B73_T_allele"
-
-fastq="trimmed_fastq/B73_rep1.trimmed.fq.gz"
-
-# Check how many reads map with 3 mismatches
- bowtie -p 8 -v 3 -S -x $index \
-> -q $fastq > /dev/null
-# reads processed: 7629199
-# reads with at least one alignment: 1988884 (26.07%)
-# reads that failed to align: 5640315 (73.93%)
-
-
-bowtie -p 8 -v 0 -S -x $index \
--q $fastq | \
-samtools view -F 4 -b |  samtools sort -o mapping_35S_T_allele/mapped_reads_v0/B73_rep1_v0.bam - 
-
-# reads processed: 7629199
-# reads with at least one alignment: 1429740 (18.74%)
-# reads that failed to align: 6199459 (81.26%)
-
-samtools index mapping_35S_T_allele/mapped_reads_v0/B73_rep1_v0.bam
-
-> 1988884-1429740
-[1] 559144
-```
-
-We have 8% of difference between -v 3 and -v 0 mapping. When checking on IGV, we see indeed no mismatches in the bam file mapped with -v 0
-
-
-
-
-
-### Map sRNAs on NAM5 + Koren => with 3' end trimmed sRNAs
-
-```{bash, eval=FALSE}
-cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/srnaseq
-
-mkdir mapping_35S_T_allele/mapped_reads_previously_mapped_B73_rDNA_annotation/
-
-module load bowtie samtools
-
-index="/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_NAM5_Koren/B73_NAM5_T2T_rRNA_dedup_wo_5S"
-
-fastq="trimmed_fastq/trimmed_3p_end/B73_rep1.trimmed.fq.gz"
-
-srun -p scc-cpu --cpus-per-task=6 bowtie -v 0 -p 6 -S -x $index \
--q $fastq | \
-samtools view -F 4 -b |  samtools sort -o mapping_NAM5_Koren/B73_rep1_3p_trimmed_v0.bam - 
-
-# reads processed: 7320738
-# reads with at least one alignment: 1614730 (22.06%)
-# reads that failed to align: 5706008 (77.94%)
-
-samtools index mapping_NAM5_Koren/B73_rep1_3p_trimmed_v0.bam
-
-# Retrieve all reads that mapped
-samtools fasta mapping_NAM5_Koren/B73_rep1_3p_trimmed_v0.bam > mapping_NAM5_Koren/B73_rep1_3p_trimmed_v0.fa
-
-
-# Now map back to allele T with 3 mismatches allowed
-
-index="/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rnaseq/mapping_35S_T_allele/seq_35S_B73_T_allele"
-
-bowtie -p 8 -v 3 -S -x $index \
--f mapping_NAM5_Koren/B73_rep1_3p_trimmed_v0.fa | \
-samtools view -F 4 -b |  samtools sort -o mapping_35S_T_allele/mapped_reads_previously_mapped_B73_rDNA_annotation/B73_rep1_3p_trimmed_v3.bam - 
-
-# reads processed: 1614730
-# reads with at least one alignment: 1543316 (95.58%)
-# reads that failed to align: 71414 (4.42%)
-
-samtools index mapping_35S_T_allele/mapped_reads_previously_mapped_B73_rDNA_annotation/B73_rep1_3p_trimmed_v3.bam
-
-```
-
-
-### Map sRNAs with 3' end trimmed sRNAs directly on allele T copy
-
-```{bash, eval=FALSE}
-
-index="/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rnaseq/mapping_35S_T_allele/seq_35S_B73_T_allele"
-
-fastq="trimmed_fastq/trimmed_3p_end/B73_rep1.trimmed.fq.gz"
-
-bowtie -p 8 -v 3 -S -x $index \
--q $fastq | \
-samtools view -F 4 -b |  samtools sort -o mapping_35S_T_allele/B73_rep1_3p_trimmed_v3_direct.bam - 
-
-# reads processed: 7320738
-# reads with at least one alignment: 1827763 (24.97%)
-# reads that failed to align: 5492975 (75.03%)
-
-samtools index mapping_35S_T_allele/B73_rep1_3p_trimmed_v3_direct.bam
-
-
-```
-
-
-## Map sRNA on B73 and Mo17 45S separately
-
-Idea of Stefan:
-- Map reads on B73 45S without mismatch
-- Map unmapped reads to Mo17 45S without mismatch
-- Check if genotype-specific rRFs are overlapping cleavage events
-
-
-### Create bowtie index for 45S sequences
-
-```{bash, eval=FALSE}
-
-# Index B73 + Koren
-
-cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_NAM5_Koren
-
-seqkit grep -n -r -v -p '"5S_rRNA"' B73_NAM5_T2T_rRNA.fa > B73_NAM5_T2T_rRNA_45S_rRNA.fa
-
-# Remove duplicates
-seqkit rmdup -s B73_NAM5_T2T_rRNA_45S_rRNA.fa > B73_NAM5_T2T_rRNA_45S_rRNA_unique.fa
-
-seqkit stats B73_NAM5_T2T_rRNA_45S*fa
-seqkit stats B73_NAM5_T2T_rRNA_45S*fa
-processed files:  2 / 2 [======================================] ETA: 0s. done
-file                                  format  type  num_seqs    sum_len  min_len  avg_len  max_len
-B73_NAM5_T2T_rRNA_45S_rRNA.fa         FASTA   DNA      3,590  6,374,797      122  1,775.7    3,842
-B73_NAM5_T2T_rRNA_45S_rRNA_unique.fa  FASTA   DNA      1,453  3,370,408      122  2,319.6    3,842
-
-module load bowtie
-
-bowtie-build -f B73_NAM5_T2T_rRNA_45S_rRNA_unique.fa B73_NAM5_T2T_rRNA_45S_rRNA_unique
-
-
-
-# Index for B73
-
-cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_NAM5
-
-# Retrieve sequences that are not 5S
-seqkit grep -n -r -v -p '"5S_rRNA"' B73_NAM5_rRNA.fa > B73_NAM5_rRNA_45S_rRNA.fa
-
-# Remove duplicates
-seqkit rmdup -s B73_NAM5_rRNA_45S_rRNA.fa > B73_NAM5_rRNA_45S_rRNA_unique.fa
-
-seqkit stats B73_NAM5_rRNA_45S*fa
-processed files:  2 / 2 [======================================] ETA: 0s. done
-file                              format  type  num_seqs    sum_len  min_len  avg_len  max_len
-B73_NAM5_rRNA_45S_rRNA.fa         FASTA   DNA      2,087  3,672,071      122  1,759.5    3,842
-B73_NAM5_rRNA_45S_rRNA_unique.fa  FASTA   DNA        962  2,009,810      122  2,089.2    3,842
-
-
-module load bowtie
-
-bowtie-build -f B73_NAM5_rRNA_45S_rRNA_unique.fa B73_NAM5_rRNA_45S_rRNA_unique
-
-
-# Index for Mo17
-
-cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/Mo17_CAU2
-
-# Retrieve sequences that are not 5S
-seqkit grep -n -r -v -p '"5S_rRNA"' Mo17_CAU_2_rRNA.fa > Mo17_CAU_2_45S_rRNA.fa
-
-# Remove duplicates
-seqkit rmdup -s Mo17_CAU_2_45S_rRNA.fa > Mo17_CAU_2_45S_rRNA_unique.fa
-
-seqkit stats Mo17_CAU_2_45S*fa
-processed files:  2 / 2 [======================================] ETA: 0s. done
-file                           format  type  num_seqs     sum_len  min_len  avg_len  max_len
-Mo17_CAU_2_45S_rRNA.fa         FASTA   DNA      9,020  17,118,362      122  1,897.8    3,774
-Mo17_CAU_2_45S_rRNA_unique.fa  FASTA   DNA      4,422  12,632,241      122  2,856.7    3,774 
-
-module load bowtie
-
-bowtie-build -f Mo17_CAU_2_45S_rRNA_unique.fa Mo17_CAU_2_45S_rRNA_unique
-
-```
-
-### Mapping
-
-```{bash, eval=FALSE}
-cd /mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/srnaseq/trimmed_fastq
-
-mkdir fasta
-
-#!/bin/bash
-#
-#SBATCH --job-name=fq2fa
-#SBATCH --partition=scc-cpu
-#SBATCH --nodes=1
-#SBATCH --mem=4Gb
-#SBATCH --cpus-per-task=8
-#SBATCH --output=slurm/%x-%A.%a.out
-#SBATCH --error=slurm/%x-%A.%a.err
-#SBATCH --time=00:20:00
-#SBATCH --array=1-36
-
-i=$(\ls -1 *gz | sed -n ${SLURM_ARRAY_TASK_ID}p)
-
-seqkit fq2fa -j 8 $i > fasta/${i%%.*}.fa
-
-cd fasta
-
-mkdir collapsed_fasta/
-
-#!/bin/bash
-#
-#SBATCH --job-name=collapsed
-#SBATCH --partition=scc-cpu
-#SBATCH --nodes=1
-#SBATCH --mem=4Gb
-#SBATCH --cpus-per-task=8
-#SBATCH --output=slurm/%x-%A.%a.out
-#SBATCH --error=slurm/%x-%A.%a.err
-#SBATCH --time=00:20:00
-#SBATCH --array=1-36
-
-i=$(\ls -1 *fa | sed -n ${SLURM_ARRAY_TASK_ID}p)
-
-~/bin/fastx_toolkit/fastx_collapser -i $i -o collapsed_fasta/${i%%.*}.collapse.fa
-
-mkdir trimmed_3p
-
-#!/bin/bash
-#
-#SBATCH --job-name=trimming_cutadapt_3p
-#SBATCH --nodes=1
-#SBATCH --cpus-per-task=8
-#SBATCH --mem=8000
-#SBATCH --output=slurm/%x.%A.%a.out
-#SBATCH --error=slurm/%x.%A.%a.err
-#SBATCH --partition=scc-cpu
-#SBATCH --time=00:20:00
-#SBATCH --mail-type=END
-#SBATCH --mail-user=johan.zicola@uni-goettingen.de
-#SBATCH --array=1-36
-
-module load apptainer/1.3.4
-
-app_shortcut="apptainer run /sw/container/bioinformatics/cutadapt-5.0.sif"
-
-i=$(\ls -1 *.fa | sed -n ${SLURM_ARRAY_TASK_ID}p)
-
-$app_shortcut cutadapt -u -1 -j 8 $i | $app_shortcut cutadapt -j 8 --max-n 0 -m 17 - -o trimmed_3p/${i%%.*}.fa
-
-
-```
-
-
-```{bash, eval=FALSE}
-
-#!/bin/bash
-#
-#SBATCH --job-name=bowtie
-#SBATCH --nodes=1
-#SBATCH --cpus-per-task=8
-#SBATCH --mem=8000
-#SBATCH --output=slurm/%x.%A.%a.out
-#SBATCH --error=slurm/%x.%A.%a.err
-#SBATCH --partition=scc-cpu
-#SBATCH --time=00:20:00
-#SBATCH --mail-type=END
-#SBATCH --mail-user=johan.zicola@uni-goettingen.de
-#SBATCH --array=1-36
-
-module load bowtie samtools
-
-i=$(\ls -1 *fa | sed -n ${SLURM_ARRAY_TASK_ID}p)
-
-index_B73="/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/B73_NAM5_Koren/B73_NAM5_T2T_rRNA_45S_rRNA_unique"
-
-index_Mo17="/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rdna_annotation/Mo17_CAU2/Mo17_CAU_2_45S_rRNA_unique"
-
-bowtie -v 0 -p 6 -S -x $index_B73 -f $i --un mapped_B73_45S/${i%%.*}.un_B73.fa > /dev/null
-
-bowtie -v 0 -p 6 -S -x $index_Mo17 -f $i --un mapped_Mo17_45S/${i%%.*}.un_Mo17.fa > /dev/null
-
-bowtie -v 0 -p 6 -S -x $index_B73 -f mapped_Mo17_45S/${i%%.*}.un_Mo17.fa --al mapped_B73_45S/${i%%.*}.al_only_B73.fa | samtools sort  | \
-samtools view -b -F 4 -o mapped_B73_45S/${i%%.*}.al_only_B73.bam - 
-
-bowtie -v 0 -p 6 -S -x $index_Mo17 -f mapped_B73_45S/${i%%.*}.un_B73.fa --al mapped_Mo17_45S/${i%%.*}.al_only_Mo17.fa | samtools sort  | \
-samtools view -b -F 4 -o mapped_Mo17_45S/${i%%.*}.al_only_Mo17.bam -
-
-```
-
-
-Summarize per genotype
-
-```{bash, eval=FALSE}
-
-
-
-```
-
-
 
 
 #.
-
-
 
 ## WGS B73 data for A/T call
 
@@ -2689,8 +1234,6 @@ srun -p ssc-cpu --time=00:20:00 seqkit pair --interleaved -1 R1.fastq -2 R2.fast
 fastq="trimmed_fastq/B73_rep1.trimmed.fq.gz"
 
 ```
-
-
 
 ## Genes in the NOR B73 NAM5
 
@@ -2725,11 +1268,6 @@ list_genes_NOR <- c("Zm00001eb261960", "Zm00001eb261970", "Zm00001eb261980", "Zm
 saveRDS(list_genes_NOR, "data/annotations/list_genes_NOR.Rds")
 
 ```
-
-
-
-
-
 
 ## RegionA analysis
 
@@ -2795,11 +1333,9 @@ write(list_genes_regionA, "data/annotations/list_genes_regionA.txt")
 
 ```
 
-
 ### Genes in NOR genes without not in RegionA genes
 
 I have 56 genes in RegionA and 182 in the NOR so I should theoretically have 182-56=126 genes that are in the NOR but not RegionA
-
 
 ```{r}
 list_genes_regionA <- readRDS("data/annotations/list_genes_regionA.Rds")
@@ -2810,7 +1346,6 @@ list_genes_NOR_wo_RegionA <- setdiff(list_genes_NOR, list_genes_regionA)
 
 saveRDS(list_genes_NOR_wo_RegionA, "data/annotations/list_genes_NOR_wo_RegionA.Rds")
 ```
-
 
 ## GO analysis NOR genes and RegionA
 
@@ -2854,6 +1389,7 @@ lp[[4]]
 
 ```
 ![](images/GO_NOR_wo_RegionA.png)
+#.
 
 # Phenotypic analysis growth chamber
 
@@ -4264,7 +2800,7 @@ ggbarplot(df_MPH_long,
 ![](images/heterosis_grain_yield.png)
 
 
-# ###################################
+#.
 
 # RNA-seq analysis
 
@@ -4944,6 +3480,7 @@ bowtie -p 8 -S -x seq_35S_B73_T_allele \
 samtools view -F 4 -b |  samtools sort -o ${outdir}/mapped_reads/${input_file}.bam - 
 
 samtools index ${outdir}/mapped_reads/${input_file}.bam
+
 ```
 
 Visualize bam files on IGV at position 4223. The A/T polymorphism is clearly visible and seems to follow an addtive expression pattern with 50/50 in NOR heterozygous plants, 100% T in B73 and 100% A in Mo17.
@@ -10639,7 +9176,6 @@ module load gcc bowtie samtools
 input_file=$(sed -n ${SLURM_ARRAY_TASK_ID}p list_fastq.txt)
 name=$(echo "$input_file" | xargs basename | cut -d. -f1)
 
-
 index="/mnt/ceph-hdd/workspaces/ws/scc_uanp_scholten/u14929-nor_nil_project/rnaseq/mapping_35S_T_allele/seq_35S_B73_T_allele"
 
 bowtie -p 8 -S -x $index \
@@ -13863,7 +12399,6 @@ df_AT_expression %>% filter(sample!="b131xB73_rep1") %>% filter(data=="RNA_seq")
 Degradome library was made according to [Li et al., 2018](https://doi.org/10.1186/s13007-019-0524-7).
 
 ![](images/library_structure_PARE.png)
-
 
 Rename files and move them to workspace
 
